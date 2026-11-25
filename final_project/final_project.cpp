@@ -1,0 +1,1116 @@
+#include <glad/gl.h>
+#include <GLFW/glfw3.h>
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
+#include <glm/gtx/string_cast.hpp>
+
+// GLTF model loader
+#define TINYGLTF_IMPLEMENTATION
+#define STB_IMAGE_IMPLEMENTATION
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+// #define TINYGLTF_NOEXCEPTION // optional. disable exception handling.
+#include <tiny_gltf.h>
+
+#include <render/shader.h>
+
+#include <vector>
+#include <iostream>
+#include <iomanip>
+#define _USE_MATH_DEFINES
+#include <math.h>
+
+#define BUFFER_OFFSET(i) ((char *)NULL + (i))
+
+static GLFWwindow *window;
+static int windowWidth = 1024;
+static int windowHeight = 768;
+
+static void key_callback(GLFWwindow *window, int key, int scancode, int action, int mode);
+static void cursor_callback(GLFWwindow *window, double xpos, double ypos);
+
+// OpenGL camera view parameters
+static glm::vec3 eye_center(0.0f, 200.0f, 550.0f); //backqall is at z=-é00
+static glm::vec3 lookat(0.0f, 150.0f, 0.0f);
+static glm::vec3 up(0.0f, 1.0f, 0.0f);
+static float FoV = 45.0f;
+static float zNear = 1.0f;
+static float zFar = 1500.0f;
+
+// Lighting control
+const glm::vec3 wave500(0.0f, 255.0f, 146.0f);
+const glm::vec3 wave600(255.0f, 190.0f, 0.0f);
+const glm::vec3 wave700(205.0f, 0.0f, 0.0f);
+static glm::vec3 lightIntensity = 5.0f * (8.0f * wave500 + 15.6f * wave600 + 18.4f * wave700);
+static glm::vec3 lightPosition(0.0f, 298.0f, 0.0f);
+
+// Shadow mapping
+static glm::vec3 lightUp(0, 0, 1);
+static int shadowMapWidth = 0;
+static int shadowMapHeight = 0;
+
+static float depthFoV = 90.f;
+static float depthNear = 20.f;
+static float depthFar = 1000.f;
+
+// View control
+static float viewAzimuth = 89.5f;
+static float viewPolar = 20.0f;
+static float viewDistance = 550.0f;
+
+// Helper flag and function to save depth maps for debugging
+static bool saveDepth = false;
+
+// This function retrieves and stores the depth map of the default frame buffer
+// or a particular frame buffer (indicated by FBO ID) to a PNG image.
+static void saveDepthTexture(GLuint fbo, std::string filename) {
+    int width = shadowMapWidth;
+    int height = shadowMapHeight;
+	if (shadowMapWidth == 0 || shadowMapHeight == 0) {
+		width = windowWidth;
+		height = windowHeight;
+	}
+    int channels = 3;
+
+    std::vector<float> depth(width * height);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glReadBuffer(GL_DEPTH_COMPONENT);
+    glReadPixels(0, 0, width, height, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+    std::vector<unsigned char> img(width * height * 3);
+    for (int i = 0; i < width * height; ++i) img[3*i] = img[3*i+1] = img[3*i+2] = depth[i] * 255;
+
+    stbi_write_png(filename.c_str(), width, height, channels, img.data(), width * channels);
+}
+
+void calculateNormal(const GLfloat p1[3], const GLfloat p2[3], const GLfloat p3[3], GLfloat normal[3]) {
+	GLfloat u[3] = {p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]};
+	GLfloat v[3] = {p3[0] - p1[0], p3[1] - p1[1], p3[2] - p1[2]};
+
+	normal[0] = (u[1] * v[2]) - (u[2] * v[1]);
+	normal[1] = (u[2]*v[0]) - (u[0]*v[2]);
+	normal[2] = (u[0]*v[1])-(u[1]*v[0]);
+	GLfloat length = sqrt(normal[0]*normal[0] + normal[1]*normal[1] + normal[2]*normal[2]);
+	if (length!=0.0f) {
+		normal[0] /= length;
+		normal[1] /= length;
+		normal[2] /= length;
+	}
+}
+
+void loadNormalBuffer(const GLfloat vertex_buffer[], int vertex_size, GLfloat normal_buffer[]) {
+	for (int i = 0; i < vertex_size; i+=4*3) {
+		GLfloat normal[3];
+		calculateNormal(&vertex_buffer[i],&vertex_buffer[i+3],&vertex_buffer[i+6], normal);
+		for (int j=0;j<4;j++) { //go though every vertice opf the face
+			int idx=i+3*j;
+			normal_buffer[idx] = normal[0];
+			normal_buffer[idx+1] = normal[1];
+			normal_buffer[idx+2] = normal[2];
+		}
+	}
+}
+
+
+
+static GLuint LoadTextureTileBox(const char *texture_file_path) {
+	int w, h, channels;
+	uint8_t* img = stbi_load(texture_file_path, &w, &h, &channels, 3);
+	GLuint texture;
+	glGenTextures(1, &texture);
+	glBindTexture(GL_TEXTURE_2D, texture);
+
+	// To tile textures on a box, we set wrapping to repeat
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);	// S is horizontal U
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);	// T is vertical V
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); // Minification, Surface is far from camera
+	// MIPMAP enables trilinear filtering (high quality minification setting)
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);	// Magnification, when camera is closer to image actual size.
+	// GL_LINEAR blends pixels with bilinear interpolation
+
+	if (img) {
+		// load image into current OpenGL texture
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, w, h, 0, GL_RGB, GL_UNSIGNED_BYTE, img);
+		glGenerateMipmap(GL_TEXTURE_2D);
+	} else {
+		std::cout << "Failed to load texture " << texture_file_path << std::endl;
+	}
+	stbi_image_free(img);
+
+	return texture;
+}
+
+
+struct BirdBox {
+
+	GLfloat vertex_buffer_data[84] = {
+		// floor, y = 0
+		-200.0f, 0.0f, 200.0f,
+		200.0f, 0.0f, 200.0f,
+		200.0f, 0.0f, -200.0f,
+		-200.0f, 0.0f, -200.0f,
+
+		// backwall, z=-200
+		-200.0f, 0.0f, -200.0f,
+		200.0f, 0.0f, -200.0f,
+		200.0f, 300.0f, -200.0f,
+		-200.0f, 300.0f, -200.0f,
+
+		// left wll, x=-200
+		-200.0f, 0.0f, 200.0f,
+		-200.0f, 0.0f, -200.0f,
+		-200.0f, 300.0f,-200.0f,
+		-200.0f, 300.0f, 200.0f,
+
+		//right wall, x=200
+		200.0f,0.0f,-200.0f,
+		200.0f, 0.0f, 200.0f,
+		200.0f,300.0f,200.0f,
+		200.0f, 300.0f,-200.0f,
+
+		//Roof Left
+		-200.0f, 300.0f,200.0f,
+		-200.0f, 300.0f,-200.0f,
+		0.0f, 420.0f,-200.0f,
+		0.0f, 420.0f, 200.0f,
+
+		//Roof rihgt
+		0.0f, 420.0f, 200.0f,
+		0.0f, 420.0f, -200.0f,
+		200.0f, 300.0f, -200.0f,
+		200.0f, 300.0f, 200.0f,
+
+		//backwall triangle, height is 120, wall is 300
+		-200.0f, 300.0f,-200.0f,
+		200.0f, 300.0f, -200.0f,
+		0.0f, 420.0f, -200.0f,
+		0.0f, 420.0f, -200.0f  //dummy vertex for format idk
+	};
+
+	GLfloat uv_buffer_data[56] = {
+		// Floor
+		0.0f, 0.0f,//bottom left of img
+		1.0f, 0.0f,// bottom right
+		1.0f, 1.0f,//top right
+		0.0f, 1.0f,//top left
+		// Backwall
+		0.0f, 0.0f,
+		1.0f, 0.0f,
+		1.0f, 1.0f,
+		0.0f, 1.0f,
+		// left wall
+		0.0f, 0.0f,
+		1.0f, 0.0f,
+		1.0f, 1.0f,
+		0.0f, 1.0f,
+		// right wall
+		0.0f, 0.0f,
+		1.0f, 0.0f,
+		1.0f, 1.0f,
+		0.0f, 1.0f,
+		//roof left
+		0.0f, 0.0f,
+		1.0f, 0.0f,
+		1.0f, 1.0f,
+		0.0f, 1.0f,
+		//roof right
+		0.0f, 0.0f,
+		1.0f, 0.0f,
+		1.0f, 1.0f,
+		0.0f, 1.0f,
+		// Back wall triangle, triangle y= 120,  wall z=300
+		0.0f, 0.0f,
+		1.0f, 0.0f,
+		0.5f, 0.4f, // 120/300 = 0.4 height of img
+		0.5f, 0.4f
+	};
+
+	GLfloat normal_buffer_data[84] ;
+	GLfloat color_buffer_data[84];
+
+	GLuint index_buffer_data[42] = {
+		0, 1, 2,
+		0, 2, 3,
+
+		4, 5, 6,
+		4, 6, 7,
+
+		8, 9, 10,
+		8, 10, 11,
+
+		12, 13, 14,
+		12, 14, 15,
+
+		16, 17, 18,
+		16, 18, 19,
+
+		20, 21, 22,
+		20, 22, 23,
+
+		24, 25, 26,
+		24, 26, 27,
+	};
+
+	// OpenGL buffers
+	GLuint vertexArrayID;
+	GLuint vertexBufferID;
+	GLuint indexBufferID;
+	GLuint colorBufferID;
+	GLuint uvBufferID;
+	GLuint wallTextureID;
+	GLuint floorTextureID;
+	GLuint ceilingTextureID;
+	GLuint normalBufferID;
+
+	// Shader variable IDs
+	GLuint mvpMatrixID;
+	GLuint textureSamplerID;
+	GLuint modelMatrixID;
+	GLuint lightPositionID;
+	GLuint lightIntensityID;
+	GLuint lightSpaceMatrixID;
+	GLuint shadowMapID;
+	GLuint programID;
+
+	void initialize() {
+		// Create a vertex array object
+		glGenVertexArrays(1, &vertexArrayID);
+		glBindVertexArray(vertexArrayID);
+
+		// Create a vertex buffer object to store the vertex data
+		glGenBuffers(1, &vertexBufferID);
+		glBindBuffer(GL_ARRAY_BUFFER, vertexBufferID);
+		glBufferData(GL_ARRAY_BUFFER, sizeof(vertex_buffer_data), vertex_buffer_data, GL_STATIC_DRAW);
+
+		// Create a uv buffer object to store the uv data
+		glGenBuffers(1, &uvBufferID);
+		glBindBuffer(GL_ARRAY_BUFFER, uvBufferID);
+		glBufferData(GL_ARRAY_BUFFER, 56*sizeof(GLfloat), uv_buffer_data, GL_STATIC_DRAW);
+
+		// Create a vertex buffer object to store the color data
+		for (int i = 0; i < 84; i++) {
+			color_buffer_data[i] = 1.0f;
+		}
+		glGenBuffers(1, &colorBufferID);
+		glBindBuffer(GL_ARRAY_BUFFER, colorBufferID);
+		glBufferData(GL_ARRAY_BUFFER, sizeof(color_buffer_data), color_buffer_data, GL_STATIC_DRAW);
+
+		// Create a vertex buffer object to store the vertex normals
+		loadNormalBuffer(vertex_buffer_data, 84, normal_buffer_data);
+		glGenBuffers(1, &normalBufferID);
+		glBindBuffer(GL_ARRAY_BUFFER, normalBufferID);
+		glBufferData(GL_ARRAY_BUFFER, sizeof(normal_buffer_data), normal_buffer_data, GL_STATIC_DRAW);
+
+		// Create an index buffer object to store the index data that defines triangle faces
+		glGenBuffers(1, &indexBufferID);
+		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBufferID);
+		glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(index_buffer_data), index_buffer_data, GL_STATIC_DRAW);
+
+		// Create and compile our GLSL program from the shaders
+		programID = LoadShadersFromFile("../final_project/box.vert", "../final_project/box.frag");
+		if (programID == 0)
+		{
+			std::cerr << "Failed to load shaders." << std::endl;
+		}
+		// load textures
+		wallTextureID = LoadTextureTileBox("../final_project/wall.jpg");
+		floorTextureID = LoadTextureTileBox("../final_project/floor.png");
+		ceilingTextureID = LoadTextureTileBox("../final_project/ceiling.jpg");
+
+		// Get a handle for our "MVP" uniform
+		mvpMatrixID = glGetUniformLocation(programID, "MVP");
+		modelMatrixID = glGetUniformLocation(programID, "Model");
+		textureSamplerID = glGetUniformLocation(programID, "textureSampler");
+		lightPositionID = glGetUniformLocation(programID, "lightPosition");
+		lightIntensityID = glGetUniformLocation(programID, "lightIntensity");
+		lightSpaceMatrixID = glGetUniformLocation(programID, "lightSpaceMatrix");
+		shadowMapID = glGetUniformLocation(programID, "shadowMap");
+	}
+
+	void render(glm::mat4 cameraMatrix, glm::mat4 modelMatrix, glm::mat4 lightSpaceMatrix, GLuint shadowMapTexture) {
+		glUseProgram(programID);
+
+		glBindVertexArray(vertexArrayID);
+		glEnableVertexAttribArray(0);
+		glBindBuffer(GL_ARRAY_BUFFER, vertexBufferID);
+		glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, 0);
+
+		glEnableVertexAttribArray(1);
+		glBindBuffer(GL_ARRAY_BUFFER, colorBufferID);
+		glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 0, 0);
+
+		glEnableVertexAttribArray(2);
+		glBindBuffer(GL_ARRAY_BUFFER, uvBufferID);
+		glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 0, 0);
+
+		glEnableVertexAttribArray(3);
+		glBindBuffer(GL_ARRAY_BUFFER, normalBufferID);
+		glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, 0, 0);
+
+		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBufferID);
+
+		// Set model-view-projection matrix
+		glm::mat4 mvp = cameraMatrix*modelMatrix;
+		glUniformMatrix4fv(mvpMatrixID, 1, GL_FALSE, &mvp[0][0]);
+		glUniformMatrix4fv(modelMatrixID, 1, GL_FALSE, &modelMatrix[0][0]);
+		// Set light data
+		glUniform3fv(lightPositionID, 1, &lightPosition[0]);
+		glUniform3fv(lightIntensityID, 1, &lightIntensity[0]);
+		glUniformMatrix4fv(lightSpaceMatrixID, 1, GL_FALSE, &lightSpaceMatrix[0][0]);
+		glActiveTexture(GL_TEXTURE1);
+		glBindTexture(GL_TEXTURE_2D, shadowMapTexture);
+		glUniform1i(shadowMapID, 1);
+
+		// Draw the floor
+		glActiveTexture(GL_TEXTURE0);
+		glUniform1i(textureSamplerID, 0);
+		glBindTexture(GL_TEXTURE_2D, floorTextureID);
+		glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, (void*)(0 * sizeof(GLuint)));
+
+		//Draw the walls
+		glBindTexture(GL_TEXTURE_2D, wallTextureID);
+		glDrawElements(GL_TRIANGLES, 18, GL_UNSIGNED_INT, (void*)(6 * sizeof(GLuint)));
+
+		// Draw the ceiling
+		glBindTexture(GL_TEXTURE_2D, ceilingTextureID);
+		glDrawElements(GL_TRIANGLES, 12, GL_UNSIGNED_INT, (void*)(24 * sizeof(GLuint)));
+
+		//Draw the back trangle wall
+		glBindTexture(GL_TEXTURE_2D, wallTextureID);
+		glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, (void*)(36 * sizeof(GLuint)));
+
+		// Draw the box
+		/*glDrawElements(
+			GL_TRIANGLES,      // mode
+			42,    			   // number of indices
+			GL_UNSIGNED_INT,   // type
+			(void*)0           // element array buffer offset
+		);*/
+
+		glDisableVertexAttribArray(0);
+		glDisableVertexAttribArray(1);
+		glDisableVertexAttribArray(2);
+		glDisableVertexAttribArray(3);
+		glBindVertexArray(0);
+	}
+
+	void cleanup() {
+		glDeleteBuffers(1, &vertexBufferID);
+		glDeleteBuffers(1, &uvBufferID);
+		glDeleteBuffers(1, &colorBufferID);
+		glDeleteBuffers(1, &indexBufferID);
+		glDeleteBuffers(1, &normalBufferID);
+		glDeleteVertexArrays(1, &vertexArrayID);
+		glDeleteProgram(programID);
+	}
+};
+
+struct Model {
+	// Shader variable IDs
+	GLuint mvpMatrixID;
+	GLuint modelMatrixID;
+	GLuint lightPositionID;
+	GLuint lightIntensityID;
+	GLuint lightSpaceMatrixID;
+	GLuint textureID;
+	GLuint shadowMapID;
+	GLuint programID;
+
+
+	tinygltf::Model model;
+
+
+	// Each VAO corresponds to each mesh primitive in the GLTF model
+	struct PrimitiveObject {
+		GLuint vao;
+		std::map<int, GLuint> vbos;
+		GLuint textureID; //need to bind texture-> store it in object, otherwise openGL won't know chich it is and uses the birdbox one which was bound before
+	};
+	std::vector<PrimitiveObject> primitiveObjects;
+
+	bool loadModel(tinygltf::Model &model, const char *filename) {
+		tinygltf::TinyGLTF loader;
+		std::string err;
+		std::string warn;
+
+		bool res = loader.LoadASCIIFromFile(&model, &err, &warn, filename);
+		if (!warn.empty()) {
+			std::cout << "WARN: " << warn << std::endl;
+		}
+
+		if (!err.empty()) {
+			std::cout << "ERR: " << err << std::endl;
+		}
+
+		if (!res)
+			std::cout << "Failed to load glTF: " << filename << std::endl;
+		else
+			std::cout << "Loaded glTF: " << filename << std::endl;
+
+		return res;
+	}
+
+	void initialize(const std::string& modelName) {
+		// Modify your path if needed
+		std::string path = "../final_project/model/" + modelName + "/result.gltf";
+		if (!loadModel(model, path.c_str())) {
+			return;
+		}
+
+		// Prepare buffers for rendering
+		primitiveObjects = bindModel(model);
+
+		// Create and compile our GLSL program from the shaders
+		programID = LoadShadersFromFile("../final_project/model.vert", "../final_project/model.frag");
+		if (programID == 0)
+		{
+			std::cerr << "Failed to load shaders." << std::endl;
+		}
+
+		// Get a handle for GLSL variables
+		mvpMatrixID = glGetUniformLocation(programID, "MVP");
+		modelMatrixID = glGetUniformLocation(programID, "Model");
+		textureID = glGetUniformLocation(programID, "textureSampler");
+		lightPositionID = glGetUniformLocation(programID, "lightPosition");
+		lightIntensityID = glGetUniformLocation(programID, "lightIntensity");
+		lightSpaceMatrixID = glGetUniformLocation(programID, "lightSpaceMatrix");
+		shadowMapID = glGetUniformLocation(programID, "shadowMap");
+	}
+
+	void bindMesh(std::vector<PrimitiveObject> &primitiveObjects,
+				tinygltf::Model &model, tinygltf::Mesh &mesh) {
+
+		std::map<int, GLuint> vbos;
+		for (size_t i = 0; i < model.bufferViews.size(); ++i) {
+			const tinygltf::BufferView &bufferView = model.bufferViews[i];
+
+			int target = bufferView.target;
+
+			if (bufferView.target == 0) {
+				continue;
+			}
+
+			const tinygltf::Buffer &buffer = model.buffers[bufferView.buffer];
+			GLuint vbo;
+			glGenBuffers(1, &vbo);
+			glBindBuffer(target, vbo);
+			glBufferData(target, bufferView.byteLength,
+						&buffer.data.at(0) + bufferView.byteOffset, GL_STATIC_DRAW);
+
+			vbos[i] = vbo;
+		}
+
+		// Each mesh can contain several primitives (or parts), each we need to
+		// bind to an OpenGL vertex array object
+		std::cout << "Mesh primitives: " << mesh.primitives.size() << std::endl;
+		for (size_t i = 0; i < mesh.primitives.size(); ++i) {
+
+			tinygltf::Primitive primitive = mesh.primitives[i];
+			tinygltf::Accessor indexAccessor = model.accessors[primitive.indices];
+
+			GLuint vao;
+			glGenVertexArrays(1, &vao);
+			glBindVertexArray(vao);
+
+			for (auto &attrib : primitive.attributes) {
+				tinygltf::Accessor accessor = model.accessors[attrib.second];
+				int byteStride =
+					accessor.ByteStride(model.bufferViews[accessor.bufferView]);
+				glBindBuffer(GL_ARRAY_BUFFER, vbos[accessor.bufferView]);
+
+				int size = 1;
+				if (accessor.type != TINYGLTF_TYPE_SCALAR) {
+					size = accessor.type;
+				}
+
+				// TODO: Remember to set the vaa index according to
+				// the buffer in the vertex shader.
+				int vaa = -1;
+				std::cout << "Attrib: " << attrib.first << std::endl;
+				if (attrib.first.compare("POSITION") == 0) vaa = 0;
+				if (attrib.first.compare("TEXCOORD_0") == 0) vaa = 1;
+				//I added normal attribute to my models with blender app that computed them
+				// use it for shadows
+				if (attrib.first.compare("NORMAL") == 0) vaa = 2;
+				if (vaa > -1) {
+					glEnableVertexAttribArray(vaa);
+					glVertexAttribPointer(vaa, size, accessor.componentType,
+										accessor.normalized ? GL_TRUE : GL_FALSE,
+										byteStride, BUFFER_OFFSET(accessor.byteOffset));
+				} else {
+					std::cout << "vaa missing: " << attrib.first << std::endl;
+				}
+
+			}
+
+			// Texture mapping
+			GLuint texid=0;
+			if (model.textures.size() > 0) {
+				// FIXME: Use material's baseColor
+				int baseColourIndex =0;
+				if ((model.materials.size() > 0 ) && primitive.material>=0) { //primitve.material can be -1
+					tinygltf::Material &material = model.materials[primitive.material];
+					if (material.pbrMetallicRoughness.baseColorTexture.index >=0) // index can be -1 if not found
+						baseColourIndex= material.pbrMetallicRoughness.baseColorTexture.index;
+				}
+				tinygltf::Texture &tex = model.textures[baseColourIndex];
+
+				if (tex.source > -1) {
+					// Load image from file
+					tinygltf::Image &image = model.images[tex.source];
+
+					glGenTextures(1, &texid);
+					glBindTexture(GL_TEXTURE_2D, texid);
+
+					glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+					glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+					glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+					//glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+					glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+					glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+					std::cout << "Image components: " << image.component << std::endl;
+					GLenum format = GL_RGBA;
+					if (image.component == 1) {
+						format = GL_RED;
+					} else if (image.component == 2) {
+						format = GL_RG;
+					} else if (image.component == 3) {
+						format = GL_RGB;
+					} else {
+						// Unsupported format
+					}
+
+					GLenum type = GL_UNSIGNED_BYTE;
+					if (image.bits == 8) {
+						// As is GL_UNSIGNED_BYTE
+					} else if (image.bits == 16) {
+						type = GL_UNSIGNED_SHORT;
+					} else {
+						// Unsupported type
+					}
+
+					// Load image to OpenGL texture buffer
+					glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, image.width, image.height, 0, format, type, &image.image.at(0));
+
+					// Mipmapping
+					//glGenerateMipmap(GL_TEXTURE_2D);
+
+				}
+			}
+
+			// Record VAO for later use
+			PrimitiveObject primitiveObject;
+			primitiveObject.vao = vao;
+			primitiveObject.vbos = vbos;
+			primitiveObject.textureID = texid;
+			primitiveObjects.push_back(primitiveObject);
+
+			glBindVertexArray(0);
+		}
+	}
+
+	void bindModelNodes(std::vector<PrimitiveObject> &primitiveObjects,
+						tinygltf::Model &model,
+						tinygltf::Node &node) {
+		// Bind buffers for the current mesh at the node
+		if ((node.mesh >= 0) && (node.mesh < model.meshes.size())) {
+			bindMesh(primitiveObjects, model, model.meshes[node.mesh]);
+		}
+
+		// Recursive into children nodes
+		for (size_t i = 0; i < node.children.size(); i++) {
+			assert((node.children[i] >= 0) && (node.children[i] < model.nodes.size()));
+			bindModelNodes(primitiveObjects, model, model.nodes[node.children[i]]);
+		}
+	}
+
+	std::vector<PrimitiveObject> bindModel(tinygltf::Model &model) {
+		std::vector<PrimitiveObject> primitiveObjects;
+
+		const tinygltf::Scene &scene = model.scenes[model.defaultScene];
+		for (size_t i = 0; i < scene.nodes.size(); ++i) {
+			assert((scene.nodes[i] >= 0) && (scene.nodes[i] < model.nodes.size()));
+			bindModelNodes(primitiveObjects, model, model.nodes[scene.nodes[i]]);
+		}
+
+		return primitiveObjects;
+	}
+
+	void drawMesh(const std::vector<PrimitiveObject> &primitiveObjects,
+				tinygltf::Model &model, tinygltf::Mesh &mesh) {
+
+		for (size_t i = 0; i < mesh.primitives.size(); ++i)
+		{
+			GLuint vao = primitiveObjects[i].vao;
+			std::map<int, GLuint> vbos = primitiveObjects[i].vbos;
+
+			glBindVertexArray(vao);
+			//bind pigeon texture to 0
+			glActiveTexture(GL_TEXTURE0);
+			glBindTexture(GL_TEXTURE_2D, primitiveObjects[i].textureID);
+
+			tinygltf::Primitive primitive = mesh.primitives[i];
+			tinygltf::Accessor indexAccessor = model.accessors[primitive.indices];
+
+			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, vbos.at(indexAccessor.bufferView));
+
+			glDrawElements(primitive.mode, indexAccessor.count,
+						indexAccessor.componentType,
+						BUFFER_OFFSET(indexAccessor.byteOffset));
+
+			glBindVertexArray(0);
+		}
+	}
+
+	void drawModelNodes(const std::vector<PrimitiveObject>& primitiveObjects,
+						tinygltf::Model &model, tinygltf::Node &node) {
+		// Draw the mesh at the node, and recursively do so for children nodes
+		if ((node.mesh >= 0) && (node.mesh < model.meshes.size())) {
+			drawMesh(primitiveObjects, model, model.meshes[node.mesh]);
+		}
+		for (size_t i = 0; i < node.children.size(); i++) {
+			drawModelNodes(primitiveObjects, model, model.nodes[node.children[i]]);
+		}
+	}
+	void drawModel(const std::vector<PrimitiveObject>& primitiveObjects,
+				tinygltf::Model &model) {
+		// Draw all nodes
+		const tinygltf::Scene &scene = model.scenes[model.defaultScene];
+		for (size_t i = 0; i < scene.nodes.size(); ++i) {
+			drawModelNodes(primitiveObjects, model, model.nodes[scene.nodes[i]]);
+		}
+	}
+
+	void render(glm::mat4 cameraMatrix, glm::mat4 modelMatrix, glm::mat4 lightSpaceMatrix, GLuint shadowMapTexture) {
+		glUseProgram(programID);
+
+		// Set camera
+		glm::mat4 mvp = cameraMatrix*modelMatrix;
+		glUniformMatrix4fv(mvpMatrixID, 1, GL_FALSE, &mvp[0][0]);
+		glUniformMatrix4fv(modelMatrixID, 1, GL_FALSE, &modelMatrix[0][0]);
+		// Set light data
+		glUniform3fv(lightPositionID, 1, &lightPosition[0]);
+		glUniform3fv(lightIntensityID, 1, &lightIntensity[0]);
+		glUniformMatrix4fv(lightSpaceMatrixID, 1, GL_FALSE, &lightSpaceMatrix[0][0]);
+
+		// Pigeon texture to 0
+		//glActiveTexture(GL_TEXTURE0);
+		glUniform1i(textureID,0);
+
+		// ShadowMap texture to 1
+		glActiveTexture(GL_TEXTURE1);
+		glBindTexture(GL_TEXTURE_2D, shadowMapTexture);
+		glUniform1i(shadowMapID, 1);
+
+		// Draw the GLTF model
+		drawModel(primitiveObjects, model);
+	}
+
+	/**
+	 * Function to know what the minimum value of y is so that i can position it on the ground
+	 * by mutliplying the scale and getting the negative value as the center is (0,0,0)
+	 * this will be the new center as it's the exact height of the lower part of the model
+	 * so the feet will be right on the ground, hopefully :)
+	 * @return minimum value of
+	 */
+	float getModelMinY() {
+		float minY = std::numeric_limits<float>::max();
+
+		for (const auto &mesh : model.meshes) {
+			for (const auto &primitive : mesh.primitives) {
+				auto it = primitive.attributes.find("POSITION");
+				if (it != primitive.attributes.end()) {//check it eexists for thsi primitve
+					const auto &accessor = model.accessors[it->second];
+					if (!accessor.minValues.empty()) {
+						// minX, minY, minZ -< get index 1
+						if (accessor.minValues[1] < minY) {
+							minY = accessor.minValues[1];
+						}
+					}
+				}
+			}
+		}
+		return (minY != std::numeric_limits<float>::max()) ? minY : 0.0f;
+	}
+
+	void cleanup() {
+		glDeleteProgram(programID);
+	}
+};
+
+
+struct ShadowMap {
+	GLuint fbo;
+	GLuint texture;
+
+	GLuint shadowModelID;
+	GLuint shadowProgramID;
+	GLuint shadowLightSpaceID;
+
+	int width;
+	int height;
+
+	ShadowMap(int width, int height) : width(width), height(height) {
+		glGenFramebuffers(1, &fbo);
+		glGenTextures(1, &texture);
+
+		glBindTexture(GL_TEXTURE_2D, texture);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT, width, height, 0, GL_DEPTH_COMPONENT, GL_FLOAT, NULL);
+
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+		glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, texture, 0);
+
+		glDrawBuffer(GL_NONE);
+		glReadBuffer(GL_NONE);
+
+		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+			std::cerr << "Shadow map framebuffer incomplete" << std::endl;
+		}
+		glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+		shadowProgramID = LoadShadersFromFile(
+			"../final_project/shadow.vert",
+			"../final_project/shadow.frag"
+		);
+
+		shadowModelID = glGetUniformLocation(shadowProgramID, "Model");
+		shadowLightSpaceID =
+			glGetUniformLocation(shadowProgramID, "lightSpaceMatrix");
+	}
+
+	void initialize(const glm::mat4& lightSpaceMatrix) {
+		glViewport(0, 0, width, height);
+		glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+		glClear( GL_DEPTH_BUFFER_BIT);
+
+		glUseProgram(shadowProgramID);
+		glUniformMatrix4fv(shadowLightSpaceID, 1, GL_FALSE, &lightSpaceMatrix[0][0]);
+	}
+
+	void renderShadow(GLuint vao, GLuint vertexBuffer, GLuint indexCount,const glm::mat4& modelMatrix) {
+		glUniformMatrix4fv(shadowModelID, 1, GL_FALSE, &modelMatrix[0][0]);
+
+		glBindVertexArray(vao);
+		glBindBuffer(GL_ARRAY_BUFFER, vertexBuffer);
+		glEnableVertexAttribArray(0);
+		glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, (void*)0);
+		glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, (void*)0);
+		glDisableVertexAttribArray(0);
+		glBindVertexArray(0);
+	}
+	void renderModelShadow( const glm::mat4& modelMatrix, const Model model) {
+		glUniformMatrix4fv(shadowModelID, 1, GL_FALSE, &modelMatrix[0][0]);
+		const tinygltf::Model &gltfModel = model.model;
+		const tinygltf::Scene& scene = gltfModel.scenes[gltfModel.defaultScene];
+		for (size_t i = 0; i < scene.nodes.size(); ++i) {
+			drawModelShadowNodes(model, gltfModel, gltfModel.nodes[scene.nodes[i]]);
+		}
+	}
+	void drawModelShadowNodes(const Model& model,
+					const tinygltf::Model &gltfModel, const tinygltf::Node &node) {
+		if ((node.mesh >= 0) && (node.mesh < gltfModel.meshes.size())) {
+			drawModelShadowMesh(model, gltfModel, gltfModel.meshes[node.mesh]);
+		}
+		for (size_t i = 0; i < node.children.size(); i++) {
+			drawModelShadowNodes(model, gltfModel, gltfModel.nodes[node.children[i]]);
+		}
+	}
+	void drawModelShadowMesh(const Model &model, const tinygltf::Model &gltfModel, const tinygltf::Mesh &mesh) {
+		for (size_t i = 0; i < mesh.primitives.size(); ++i) {
+			GLuint vao = model.primitiveObjects[i].vao;
+			std::map<int, GLuint> vbos = model.primitiveObjects[i].vbos;
+
+			glBindVertexArray(vao);
+
+			tinygltf::Primitive primitive = mesh.primitives[i];
+			tinygltf::Accessor indexAccessor = gltfModel.accessors[primitive.indices];
+			int posIndex =primitive.attributes["POSITION"];
+			tinygltf::Accessor posAccessor = gltfModel.accessors[posIndex];
+
+			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, vbos.at(indexAccessor.bufferView));
+
+			glDrawElements(primitive.mode, indexAccessor.count,
+						indexAccessor.componentType,
+						BUFFER_OFFSET(indexAccessor.byteOffset));
+
+			glBindVertexArray(0);
+		}
+	}
+	void cleanup() {
+		glDeleteFramebuffers(1, &fbo);
+		glDeleteTextures(1, &texture);
+		glDeleteProgram(shadowProgramID);
+	}
+};
+
+
+void updateCameraPos() {
+	float rCos = viewDistance * cos(viewPolar);
+	eye_center.x = lookat.x + rCos*cos(viewAzimuth);
+	eye_center.y = lookat.y + viewDistance * sin(viewPolar);
+	eye_center.z = lookat.z + rCos * sin(viewAzimuth);
+}
+
+int main(void)
+{
+	// Initialise GLFW
+	if (!glfwInit())
+	{
+		std::cerr << "Failed to initialize GLFW." << std::endl;
+		return -1;
+	}
+
+	glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+	glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+	glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE); // For MacOS
+	glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+
+	// Open a window and create its OpenGL context
+	window = glfwCreateWindow(windowWidth, windowHeight, "Lab 3 My scene", NULL, NULL);
+	if (window == NULL)
+	{
+		std::cerr << "Failed to open a GLFW window." << std::endl;
+		glfwTerminate();
+		return -1;
+	}
+	glfwMakeContextCurrent(window);
+
+	// Ensure we can capture the escape key being pressed below
+	glfwSetInputMode(window, GLFW_STICKY_KEYS, GL_TRUE);
+	glfwSetKeyCallback(window, key_callback);
+
+	glfwSetCursorPosCallback(window, cursor_callback);
+
+	// Load OpenGL functions, gladLoadGL returns the loaded version, 0 on error.
+	int version = gladLoadGL(glfwGetProcAddress);
+	if (version == 0)
+	{
+		std::cerr << "Failed to initialize OpenGL context." << std::endl;
+		return -1;
+	}
+
+	// Prepare shadow map size for shadow mapping. Usually this is the size of the window itself, but on some platforms like Mac this can be 2x the size of the window. Use glfwGetFramebufferSize to get the shadow map size properly.
+	glfwGetFramebufferSize(window, &shadowMapWidth, &shadowMapHeight);
+
+	// Background
+	glClearColor(0.2f, 0.2f, 0.25f, 0.0f);
+
+	glEnable(GL_DEPTH_TEST);
+	glEnable(GL_CULL_FACE);
+
+	// Initialise 3D models
+	BirdBox birdBox;
+	birdBox.initialize();
+
+	//Model pigeon;
+//	pigeon.initialize("pigeon");
+	Model spion;
+	spion.initialize("spion");
+	Model cowboy_pigeon;
+	cowboy_pigeon.initialize("cowboy_pigeon");
+
+
+	ShadowMap shadowMap(shadowMapWidth, shadowMapHeight);
+
+	// Camera setup
+    glm::mat4 viewMatrix, projectionMatrix;
+	projectionMatrix = glm::perspective(glm::radians(FoV), (float)windowWidth / windowHeight, zNear, zFar);
+
+	// Set eye location
+    eye_center.y = viewDistance * cos(viewPolar);
+    eye_center.x = viewDistance * cos(viewAzimuth);
+    eye_center.z = viewDistance * sin(viewAzimuth);
+
+	// for mock cowboy_pgieon animation
+	float cowboy_pigeonCurrY = 190.0f;
+	bool incrY = false;
+
+	// Main loop
+	do
+	{
+		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+		//light view
+		glm::mat4 lightProjection = glm::perspective(glm::radians(depthFoV), (float)shadowMapWidth / shadowMapHeight, depthNear, depthFar);
+		glm::mat4 lightView = glm::lookAt(lightPosition, glm::vec3(0.0f, 0.0f, 0.0f), lightUp);
+		glm::mat4 lightSpaceMatrix = lightProjection * lightView;
+
+		glm::mat4 birdBoxModelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, 0.0f));
+
+		/*float pigeonMinY = pigeon.getModelMinY();
+		float pigeonScale = 85.0f;
+		float pigeonPosY = -(pigeonMinY * pigeonScale); //pigeon is created at (0,0,0) so lowest y is negative=> also equal to the new center height XD
+		glm::mat4 pigeonModelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(-50.0f, pigeonPosY, -30.0f));
+		pigeonModelMatrix = glm::rotate(pigeonModelMatrix, glm::radians(45.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+		pigeonModelMatrix = scale(pigeonModelMatrix, glm::vec3(pigeonScale, pigeonScale, pigeonScale));
+*/
+		float spionMinY = spion.getModelMinY();
+		float spionScale = 0.8f;
+		float spionPosY = -(spionMinY * spionScale);
+		glm::mat4 spionModelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(-70.0f, spionPosY, 80.0f));
+		spionModelMatrix = glm::rotate(spionModelMatrix, glm::radians(145.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+		spionModelMatrix = glm::rotate(spionModelMatrix, glm::radians(180.0f), glm::vec3(1.0f, 0.0f, 0.0f)); //fix pigeon being upside down
+		spionModelMatrix = scale(spionModelMatrix, glm::vec3(spionScale, spionScale, spionScale));
+
+
+		// make cowboy_pigeon appear to be moving up & down
+		if (cowboy_pigeonCurrY<=190.0f)
+			incrY = true;
+		if (cowboy_pigeonCurrY>=195.0f)
+			incrY = false;
+		if (incrY)
+			cowboy_pigeonCurrY +=0.7f;
+		else
+			cowboy_pigeonCurrY -=0.7f;
+
+		float cowboy_pigeonScale = 90.0f;
+		glm::mat4 cowboy_pigonModelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(85.0f, cowboy_pigeonCurrY, -90.0f));
+		cowboy_pigonModelMatrix = glm::rotate(cowboy_pigonModelMatrix, glm::radians(-35.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+		cowboy_pigonModelMatrix = glm::rotate(cowboy_pigonModelMatrix, glm::radians(-15.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+		cowboy_pigonModelMatrix = scale(cowboy_pigonModelMatrix, glm::vec3(cowboy_pigeonScale, cowboy_pigeonScale, cowboy_pigeonScale));
+
+		shadowMap.initialize(lightSpaceMatrix);
+
+		shadowMap.renderShadow(birdBox.vertexArrayID, birdBox.vertexBufferID, 42, birdBoxModelMatrix);
+		//shadowMap.renderModelShadow(pigeonModelMatrix, pigeon);
+		shadowMap.renderModelShadow(spionModelMatrix, spion);
+		shadowMap.renderModelShadow(cowboy_pigonModelMatrix, cowboy_pigeon);
+
+		// camera view
+		glBindFramebuffer(GL_FRAMEBUFFER, 0);
+		//glViewport(0, 0, windowWidth, windowHeight);
+		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+		// Rendering
+		viewMatrix = glm::lookAt(eye_center, lookat, up);
+
+		glm::mat4 vp = projectionMatrix * viewMatrix;
+		birdBox.render(vp, birdBoxModelMatrix, lightSpaceMatrix, shadowMap.texture);
+	//	pigeon.render(vp, pigeonModelMatrix, lightSpaceMatrix, shadowMap.texture);
+		spion.render(vp, spionModelMatrix, lightSpaceMatrix, shadowMap.texture);
+		cowboy_pigeon.render(vp, cowboy_pigonModelMatrix, lightSpaceMatrix, shadowMap.texture);
+
+		if (saveDepth) {
+			std::string filename = "depth_camera.png";
+			saveDepthTexture(shadowMap.fbo, filename);
+			std::cout << "Depth texture saved to " << filename << std::endl;
+			saveDepth = false;
+		}
+
+		// Swap buffers
+		glfwSwapBuffers(window);
+		glfwPollEvents();
+
+	} // Check if the ESC key was pressed or the window was closed
+	while (!glfwWindowShouldClose(window));
+
+	// Clean up
+	shadowMap.cleanup();
+	//pigeon.cleanup();
+	spion.cleanup();
+	cowboy_pigeon.cleanup();
+	birdBox.cleanup();
+
+	// Close OpenGL window and terminate GLFW
+	glfwTerminate();
+
+	return 0;
+}
+
+static void key_callback(GLFWwindow *window, int key, int scancode, int action, int mode)
+{
+	const float lightSpeed = 20.0f;
+
+	if (key == GLFW_KEY_R && action == GLFW_PRESS)
+	{
+		eye_center = glm::vec3(0.0f, 200.0f, 550.0f);
+		lightPosition = glm::vec3(0.0f, 298.0f, 0.0f);
+
+	}
+
+	if (key == GLFW_KEY_UP && (action == GLFW_REPEAT || action == GLFW_PRESS))
+	{
+		viewPolar -= 0.1f;
+		eye_center.y = viewDistance * cos(viewPolar);
+	}
+
+	if (key == GLFW_KEY_DOWN && (action == GLFW_REPEAT || action == GLFW_PRESS))
+	{
+		viewPolar += 0.1f;
+		eye_center.y = viewDistance * cos(viewPolar);
+	}
+
+	if (key == GLFW_KEY_LEFT && (action == GLFW_REPEAT || action == GLFW_PRESS))
+	{
+		viewAzimuth -= 0.1f;
+		eye_center.x = viewDistance * cos(viewAzimuth);
+		eye_center.z = viewDistance * sin(viewAzimuth);
+	}
+
+	if (key == GLFW_KEY_RIGHT && (action == GLFW_REPEAT || action == GLFW_PRESS))
+	{
+		viewAzimuth += 0.1f;
+		std::cout << "Azimuthal azimuth changed "<< viewAzimuth << std::endl;
+		eye_center.x = viewDistance * cos(viewAzimuth);
+		eye_center.z = viewDistance * sin(viewAzimuth);
+	}
+
+	if (key == GLFW_KEY_W && (action == GLFW_REPEAT || action == GLFW_PRESS))
+	{
+		lightPosition.z -=lightSpeed;
+	}
+
+	if (key == GLFW_KEY_S && (action == GLFW_REPEAT || action == GLFW_PRESS))
+	{
+		lightPosition.z += lightSpeed;
+	}
+
+	if (key == GLFW_KEY_A && (action == GLFW_REPEAT || action == GLFW_PRESS))
+	{
+		lightIntensity.x *= 1.5f;
+		lightIntensity.y *= 1.5f;
+		lightIntensity.z *= 1.5f;
+	}
+
+	if (key == GLFW_KEY_D && (action == GLFW_REPEAT || action == GLFW_PRESS))
+	{
+		lightIntensity.x /= 1.5f;
+		lightIntensity.y /= 1.5f;
+		lightIntensity.z /= 1.5f;
+	}
+
+	if (key == GLFW_KEY_SPACE && (action == GLFW_REPEAT || action == GLFW_PRESS))
+	{
+		saveDepth = true;
+	}
+
+
+	if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
+		glfwSetWindowShouldClose(window, GL_TRUE);
+}
+
+static void cursor_callback(GLFWwindow *window, double xpos, double ypos) {
+	if (xpos < 0 || xpos >= windowWidth || ypos < 0 || ypos > windowHeight)
+		return;
+
+	// Normalize to [0, 1]
+	float x = xpos / windowWidth;
+	float y = ypos / windowHeight;
+
+	// To [-1, 1] and flip y up
+	x = x * 2.0f - 1.0f;
+	y = 1.0f - y * 2.0f;
+
+	const float scale = 250.0f;
+	lightPosition.x = x * scale;
+	lightPosition.y = y * scale + 298.0f;
+
+	//std::cout << lightPosition.x << " " << lightPosition.y << " " << lightPosition.z << std::endl;
+}
