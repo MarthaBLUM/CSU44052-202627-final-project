@@ -9,6 +9,8 @@ uniform sampler2D textureSampler;
 uniform sampler2D shadowMap;
 uniform vec3 lightPosition;
 uniform vec3 lightIntensity;
+//for flcikering effect
+uniform float u_time;
 
 const float PI = 3.14159;
 
@@ -26,8 +28,17 @@ void main()
 	vec3 brdf = color / PI;
 	float theta = max(dot(N, L), 0.0);
 
-	float exposure = 100.0;
+	float exposure = 10.0;
 	vec3 irradiance = lightIntensity*exposure / (4.0 * PI * r * r) ;
+	// make smooth function between 0;1 for flickering effect (brightness)
+	float baseFlicker = sin(u_time * 3.0) * 0.5 + 0.5;
+	float fastFlicker = abs(sin(u_time * 55.0));
+	//float fastFlicker = sin(u_time * 37.4) * 0.5 + 0.5 < 0.3 ? 0.0 : 1.0;
+	//float val = 1.0 * fastFlicker;
+	float val = mix(1.0, fastFlicker, step(0.7, baseFlicker));
+	float flickerMultiplier = max(val, 0.2);
+
+	irradiance *= flickerMultiplier;
 
 	//shadow
 	vec3 projCoords = lightSpace.xyz / lightSpace.w;
@@ -48,7 +59,7 @@ void main()
 
 	//gamma correction
 	float gamma = 2.2;
-	finalColor = pow(c, vec3(1.0/gamma))* texture(textureSampler, uv).rgb;
+	finalColor = pow(c, vec3(1.0/gamma));
 
 	//finalColor = texture(textureSampler, uv).rgb;
 }

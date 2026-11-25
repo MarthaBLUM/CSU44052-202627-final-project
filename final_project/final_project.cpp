@@ -272,6 +272,7 @@ struct BirdBox {
 	GLuint lightSpaceMatrixID;
 	GLuint shadowMapID;
 	GLuint programID;
+	GLuint timeLocation;
 
 	void initialize() {
 		// Create a vertex array object
@@ -326,9 +327,10 @@ struct BirdBox {
 		lightIntensityID = glGetUniformLocation(programID, "lightIntensity");
 		lightSpaceMatrixID = glGetUniformLocation(programID, "lightSpaceMatrix");
 		shadowMapID = glGetUniformLocation(programID, "shadowMap");
+		timeLocation = glGetUniformLocation(programID, "u_time");
 	}
 
-	void render(glm::mat4 cameraMatrix, glm::mat4 modelMatrix, glm::mat4 lightSpaceMatrix, GLuint shadowMapTexture) {
+	void render(glm::mat4 cameraMatrix, glm::mat4 modelMatrix, glm::mat4 lightSpaceMatrix, GLuint shadowMapTexture, float time) {
 		glUseProgram(programID);
 
 		glBindVertexArray(vertexArrayID);
@@ -361,6 +363,7 @@ struct BirdBox {
 		glActiveTexture(GL_TEXTURE1);
 		glBindTexture(GL_TEXTURE_2D, shadowMapTexture);
 		glUniform1i(shadowMapID, 1);
+		glUniform1f(timeLocation, time);
 
 		// Draw the floor
 		glActiveTexture(GL_TEXTURE0);
@@ -416,6 +419,7 @@ struct Model {
 	GLuint textureID;
 	GLuint shadowMapID;
 	GLuint programID;
+	GLuint timeLocation;
 
 
 	tinygltf::Model model;
@@ -476,6 +480,7 @@ struct Model {
 		lightIntensityID = glGetUniformLocation(programID, "lightIntensity");
 		lightSpaceMatrixID = glGetUniformLocation(programID, "lightSpaceMatrix");
 		shadowMapID = glGetUniformLocation(programID, "shadowMap");
+		timeLocation = glGetUniformLocation(programID, "u_time");
 	}
 
 	void bindMesh(std::vector<PrimitiveObject> &primitiveObjects,
@@ -683,7 +688,7 @@ struct Model {
 		}
 	}
 
-	void render(glm::mat4 cameraMatrix, glm::mat4 modelMatrix, glm::mat4 lightSpaceMatrix, GLuint shadowMapTexture) {
+	void render(glm::mat4 cameraMatrix, glm::mat4 modelMatrix, glm::mat4 lightSpaceMatrix, GLuint shadowMapTexture, float time) {
 		glUseProgram(programID);
 
 		// Set camera
@@ -703,6 +708,7 @@ struct Model {
 		glActiveTexture(GL_TEXTURE1);
 		glBindTexture(GL_TEXTURE_2D, shadowMapTexture);
 		glUniform1i(shadowMapID, 1);
+		glUniform1f(timeLocation, time);
 
 		// Draw the GLTF model
 		drawModel(primitiveObjects, model);
@@ -960,15 +966,6 @@ int main(void)
 		spionModelMatrix = scale(spionModelMatrix, glm::vec3(spionScale, spionScale, spionScale));
 
 
-		// make cowboy_pigeon appear to be moving up & down
-		if (cowboy_pigeonCurrY<=190.0f)
-			incrY = true;
-		if (cowboy_pigeonCurrY>=195.0f)
-			incrY = false;
-		if (incrY)
-			cowboy_pigeonCurrY +=0.7f;
-		else
-			cowboy_pigeonCurrY -=0.7f;
 
 		float cowboy_pigeonScale = 90.0f;
 		glm::mat4 cowboy_pigonModelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(85.0f, cowboy_pigeonCurrY, -90.0f));
@@ -992,10 +989,11 @@ int main(void)
 		viewMatrix = glm::lookAt(eye_center, lookat, up);
 
 		glm::mat4 vp = projectionMatrix * viewMatrix;
-		birdBox.render(vp, birdBoxModelMatrix, lightSpaceMatrix, shadowMap.texture);
+		float time= (float)glfwGetTime();
+		birdBox.render(vp, birdBoxModelMatrix, lightSpaceMatrix, shadowMap.texture, time);
 	//	pigeon.render(vp, pigeonModelMatrix, lightSpaceMatrix, shadowMap.texture);
-		spion.render(vp, spionModelMatrix, lightSpaceMatrix, shadowMap.texture);
-		cowboy_pigeon.render(vp, cowboy_pigonModelMatrix, lightSpaceMatrix, shadowMap.texture);
+		spion.render(vp, spionModelMatrix, lightSpaceMatrix, shadowMap.texture, time);
+		cowboy_pigeon.render(vp, cowboy_pigonModelMatrix, lightSpaceMatrix, shadowMap.texture, time);
 
 		if (saveDepth) {
 			std::string filename = "depth_camera.png";
