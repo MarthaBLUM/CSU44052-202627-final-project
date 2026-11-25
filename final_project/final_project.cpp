@@ -144,57 +144,39 @@ static GLuint LoadTextureTileBox(const char *texture_file_path) {
 
 struct BirdBox {
 
-	GLfloat vertex_buffer_data[84] = {
-		// floor, y = 0
-		-200.0f, 0.0f, 200.0f,
-		200.0f, 0.0f, 200.0f,
-		200.0f, 0.0f, -200.0f,
-		-200.0f, 0.0f, -200.0f,
+	GLfloat vertex_buffer_data[48] = {
+		//floor
+		-274.8f, 0.0f, 279.6f,
+		 278.0f, 0.0f, 279.6f,
+		 278.0f, 0.0f, -279.6f,
+		-271.6f, 0.0f, -279.6f,
 
-		// backwall, z=-200
-		-200.0f, 0.0f, -200.0f,
-		200.0f, 0.0f, -200.0f,
-		200.0f, 300.0f, -200.0f,
-		-200.0f, 300.0f, -200.0f,
+		// Ceiling (Y = 548.8)
+		-278.0f, 548.8f, 279.6f,
+		-278.0f, 548.8f, -279.6f,
+		 278.0f, 548.8f, -279.6f,
+		 278.0f, 548.8f, 279.6f,
 
-		// left wll, x=-200
-		-200.0f, 0.0f, 200.0f,
-		-200.0f, 0.0f, -200.0f,
-		-200.0f, 300.0f,-200.0f,
-		-200.0f, 300.0f, 200.0f,
+		// Left wall
+		-274.8f, 0.0f, 279.6f,
+		-271.6f, 0.0f, -279.6f,
+		-278.0f, 548.8f, -279.6f,
+		-278.0f, 548.8f, 279.6f,
 
-		//right wall, x=200
-		200.0f,0.0f,-200.0f,
-		200.0f, 0.0f, 200.0f,
-		200.0f,300.0f,200.0f,
-		200.0f, 300.0f,-200.0f,
-
-		//Roof Left
-		-200.0f, 300.0f,200.0f,
-		-200.0f, 300.0f,-200.0f,
-		0.0f, 420.0f,-200.0f,
-		0.0f, 420.0f, 200.0f,
-
-		//Roof rihgt
-		0.0f, 420.0f, 200.0f,
-		0.0f, 420.0f, -200.0f,
-		200.0f, 300.0f, -200.0f,
-		200.0f, 300.0f, 200.0f,
-
-		//backwall triangle, height is 120, wall is 300
-		-200.0f, 300.0f,-200.0f,
-		200.0f, 300.0f, -200.0f,
-		0.0f, 420.0f, -200.0f,
-		0.0f, 420.0f, -200.0f  //dummy vertex for format idk
+		// Right wall
+		 278.0f, 0.0f,   -279.6f,
+		 278.0f, 0.0f,    279.6f,
+		 278.0f, 548.8f,  279.6f,
+		 278.0f, 548.8f, -279.6f,
 	};
 
-	GLfloat uv_buffer_data[56] = {
+	GLfloat uv_buffer_data[32] = {
 		// Floor
 		0.0f, 0.0f,//bottom left of img
 		1.0f, 0.0f,// bottom right
 		1.0f, 1.0f,//top right
 		0.0f, 1.0f,//top left
-		// Backwall
+		// Ceiling
 		0.0f, 0.0f,
 		1.0f, 0.0f,
 		1.0f, 1.0f,
@@ -209,47 +191,17 @@ struct BirdBox {
 		1.0f, 0.0f,
 		1.0f, 1.0f,
 		0.0f, 1.0f,
-		//roof left
-		0.0f, 0.0f,
-		1.0f, 0.0f,
-		1.0f, 1.0f,
-		0.0f, 1.0f,
-		//roof right
-		0.0f, 0.0f,
-		1.0f, 0.0f,
-		1.0f, 1.0f,
-		0.0f, 1.0f,
-		// Back wall triangle, triangle y= 120,  wall z=300
-		0.0f, 0.0f,
-		1.0f, 0.0f,
-		0.5f, 0.4f, // 120/300 = 0.4 height of img
-		0.5f, 0.4f
 	};
 
-	GLfloat normal_buffer_data[84] ;
-	GLfloat color_buffer_data[84];
+	GLfloat normal_buffer_data[48] ;
+	GLfloat color_buffer_data[48] ;
 
-	GLuint index_buffer_data[42] = {
-		0, 1, 2,
-		0, 2, 3,
-
-		4, 5, 6,
-		4, 6, 7,
-
-		8, 9, 10,
-		8, 10, 11,
-
-		12, 13, 14,
-		12, 14, 15,
-
-		16, 17, 18,
-		16, 18, 19,
-
-		20, 21, 22,
-		20, 22, 23,
-
-		24, 25, 26,
-		24, 26, 27,
+	GLuint index_buffer_data[24] = {
+		//room
+		0, 1, 2, 0, 2, 3,
+		4, 5, 6, 4, 6, 7,
+		8, 9, 10, 8, 10, 11,
+		12, 13, 14, 12, 14, 15,
 	};
 
 	// OpenGL buffers
@@ -287,10 +239,10 @@ struct BirdBox {
 		// Create a uv buffer object to store the uv data
 		glGenBuffers(1, &uvBufferID);
 		glBindBuffer(GL_ARRAY_BUFFER, uvBufferID);
-		glBufferData(GL_ARRAY_BUFFER, 56*sizeof(GLfloat), uv_buffer_data, GL_STATIC_DRAW);
+		glBufferData(GL_ARRAY_BUFFER, sizeof(uv_buffer_data), uv_buffer_data, GL_STATIC_DRAW);
 
 		// Create a vertex buffer object to store the color data
-		for (int i = 0; i < 84; i++) {
+		for (int i = 0; i < 48; i++) {
 			color_buffer_data[i] = 1.0f;
 		}
 		glGenBuffers(1, &colorBufferID);
@@ -298,7 +250,7 @@ struct BirdBox {
 		glBufferData(GL_ARRAY_BUFFER, sizeof(color_buffer_data), color_buffer_data, GL_STATIC_DRAW);
 
 		// Create a vertex buffer object to store the vertex normals
-		loadNormalBuffer(vertex_buffer_data, 84, normal_buffer_data);
+		loadNormalBuffer(vertex_buffer_data, 48, normal_buffer_data);
 		glGenBuffers(1, &normalBufferID);
 		glBindBuffer(GL_ARRAY_BUFFER, normalBufferID);
 		glBufferData(GL_ARRAY_BUFFER, sizeof(normal_buffer_data), normal_buffer_data, GL_STATIC_DRAW);
@@ -370,18 +322,14 @@ struct BirdBox {
 		glUniform1i(textureSamplerID, 0);
 		glBindTexture(GL_TEXTURE_2D, floorTextureID);
 		glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, (void*)(0 * sizeof(GLuint)));
-
+		// Draw ceiling
+		glBindTexture(GL_TEXTURE_2D, ceilingTextureID);
+		glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, (void*)(6 * sizeof(GLuint)));
 		//Draw the walls
 		glBindTexture(GL_TEXTURE_2D, wallTextureID);
-		glDrawElements(GL_TRIANGLES, 18, GL_UNSIGNED_INT, (void*)(6 * sizeof(GLuint)));
+		glDrawElements(GL_TRIANGLES, 12, GL_UNSIGNED_INT, (void*)(12 * sizeof(GLuint)));
 
-		// Draw the ceiling
-		glBindTexture(GL_TEXTURE_2D, ceilingTextureID);
-		glDrawElements(GL_TRIANGLES, 12, GL_UNSIGNED_INT, (void*)(24 * sizeof(GLuint)));
 
-		//Draw the back trangle wall
-		glBindTexture(GL_TEXTURE_2D, wallTextureID);
-		glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, (void*)(36 * sizeof(GLuint)));
 
 		// Draw the box
 		/*glDrawElements(
@@ -862,6 +810,7 @@ void updateCameraPos() {
 	eye_center.x = lookat.x + rCos*cos(viewAzimuth);
 	eye_center.y = lookat.y + viewDistance * sin(viewPolar);
 	eye_center.z = lookat.z + rCos * sin(viewAzimuth);
+
 }
 
 int main(void)
@@ -1083,6 +1032,10 @@ static void key_callback(GLFWwindow *window, int key, int scancode, int action, 
 		lightIntensity.y /= 1.5f;
 		lightIntensity.z /= 1.5f;
 	}
+
+	eye_center.x = glm::clamp(eye_center.x, -260.0f, 260.0f);
+	eye_center.y = glm::clamp(eye_center.y, 10.0f, 500.0f);   // Keep above floor, below ceiling
+	eye_center.z = glm::clamp(eye_center.z, -260.0f, 260.0f);
 
 	if (key == GLFW_KEY_SPACE && (action == GLFW_REPEAT || action == GLFW_PRESS))
 	{
