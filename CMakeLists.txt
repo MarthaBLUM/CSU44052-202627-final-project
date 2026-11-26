@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.5)
-project(lab3_myscene)
+project(final_project)
 
 find_package(OpenGL REQUIRED)
 set (CMAKE_CXX_STANDARD 11)
@@ -23,6 +23,15 @@ add_executable(final_project
         final_project/render/shader.cpp
 )
 target_link_libraries(final_project
+        ${OPENGL_LIBRARY}
+        glfw
+        glad
+)
+add_executable(ray_trace
+        final_project/ray_trace.cpp
+        final_project/render/shader.cpp
+)
+target_link_libraries(ray_trace
         ${OPENGL_LIBRARY}
         glfw
         glad

@@ -14,6 +14,8 @@ uniform vec3 lightPosition;
 uniform vec3 lightIntensity;
 //for flcikering effect
 uniform float u_time;
+//for mirror
+uniform int isMirror;
 
 const float PI = 3.14159;
 
@@ -27,6 +29,11 @@ void main()
     vec3 L = normalize(lightD);
     vec3 texColor = texture(textureSampler, uv).rgb;
     vec3 baseColor = color * texColor;
+
+    if(isMirror == 1) {
+        finalColor = texColor;
+        return;
+    }
 
     vec3 brdf = baseColor / PI;
     float theta = max(dot(N, L), 0.0);
@@ -71,6 +78,7 @@ void main()
 
     // Lambertian lighting with shadow
     vec3 v = brdf * theta * irradiance * shadow;
+    if(isMirror==1) v*=1.8;
     vec3 c = v / (vec3(1.0) + v);
 
     //gamma correction

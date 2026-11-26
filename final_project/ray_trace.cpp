@@ -15,11 +15,47 @@
    Vec mult(const Vec &b) const { return Vec(x*b.x,y*b.y,z*b.z); }
    Vec& norm(){ return *this = *this * (1/sqrt(x*x+y*y+z*z)); } //divide by it's length
    double dot(const Vec &b) const { return x*b.x+y*b.y+z*b.z; } // cross:
-   Vec operator%(Vec&b){return Vec(y*b.z-z*b.y,z*b.x-x*b.z,x*b.y-y*b.x);}
+   Vec operator%(const Vec&b) const{return Vec(y*b.z-z*b.y,z*b.x-x*b.z,x*b.y-y*b.x);}
  };
 
  struct Ray { Vec o, d; Ray(Vec o_, Vec d_) : o(o_), d(d_) {} };
  enum Refl_t { DIFF, SPEC, REFR };  // material types, used in radiance()
+struct Triangle {
+  Vec p0, p1, p2;
+  Vec normal;
+  Vec e,c;
+  Refl_t refl;
+
+  Triangle(Vec p0_, Vec p1_, Vec p2_, Refl_t refl_, Vec e_, Vec c_)
+    : p0(p0_),  p1(p1_), p2(p2_),
+        refl(refl_), e(e_), c(c_){
+    Vec edge1 = p1 - p0;
+    Vec edge2 = p2 - p0;
+    normal = (edge1 % edge2).norm();
+  }
+
+  double intersect(const Ray& ray, double& outU, double& outV) const {
+    const double BIAS = 1e-5;
+    Vec e1=p1-p0;
+    Vec e2=p2-p0;
+    Vec h=ray.d % e2;
+    double a = e1.dot(h);
+    if (fabs(a)<BIAS) return 0;
+    double f=1.0/a;
+    Vec s=ray.o-p0;
+    double u=f*s.dot(h);
+    if (u<0.0 || u>1.0) return 0;
+    Vec q=s%e1;
+    double v=f*ray.d.dot(q);
+
+    if (v<0.0 || u+v> 1.0) return 0;
+    double t=f*e2.dot(q);
+    if (t<=BIAS) return 0;
+    outU=u; outV=v;
+    return t;
+  }
+};
+
  struct Sphere {
    double rad;       // radius
    Vec p, e, c;      // position, emission, color
@@ -34,53 +70,77 @@
    }
  };
  Sphere spheres[] = {//Scene: radius, position, emission, color, material
-   Sphere(1e5, Vec( 1e5+1,40.8,81.6), Vec(),Vec(.75,.25,.25),DIFF),//Left
+ /*  Sphere(1e5, Vec( 1e5+1,40.8,81.6), Vec(),Vec(.75,.25,.25),DIFF),//Left
    Sphere(1e5, Vec(-1e5+99,40.8,81.6),Vec(),Vec(.25,.25,.75),DIFF),//Rght
    Sphere(1e5, Vec(50,40.8, 1e5),     Vec(),Vec(.75,.75,.75),DIFF),//Back
    Sphere(1e5, Vec(50,40.8,-1e5+170), Vec(),Vec(),           DIFF),//Frnt
    Sphere(1e5, Vec(50, 1e5, 81.6),    Vec(),Vec(.75,.75,.75),DIFF),//Botm
    Sphere(1e5, Vec(50,-1e5+81.6,81.6),Vec(),Vec(.75,.75,.75),DIFF),//Top
    Sphere(16.5,Vec(27,16.5,47),       Vec(),Vec(1,1,1)*.999, SPEC),//Mirr
-   Sphere(16.5,Vec(73,16.5,78),       Vec(),Vec(1,1,1)*.999, REFR),//Glas
+   Sphere(16.5,Vec(73,16.5,78),       Vec(),Vec(1,1,1)*.999, REFR),//Glas*/
    Sphere(600, Vec(50,681.6-.27,81.6),Vec(12,12,12),  Vec(), DIFF) //Lite
  };
+ int numSpheres = sizeof(spheres)/sizeof(Sphere);
  inline double clamp(double x){ return x<0 ? 0 : x>1 ? 1 : x; }
  inline int toInt(double x){ return int(pow(clamp(x),1/2.2)*255+.5); }
- inline bool intersect(const Ray &r, double &t, int &id){
-   double n=sizeof(spheres)/sizeof(Sphere), d, inf=t=1e20;
-   for(int i=int(n);i--;) if((d=spheres[i].intersect(r))&&d<t){t=d;id=i;}
+ inline bool intersect(const Ray &r, double &t, int &id, int& type){
+   double d, inf=t=1e20;
+   //type 0 = light sphere
+   for (int i=0; i<numSpheres; i++) {
+     if((d=spheres[i].intersect(r)) && d<t) {t=d; id=i; type=0; }
+   }
+   //type1=scene triangle
+   for (int i=0; i<(int) triangles.size; i++) {
+     if ((d=planes[i].intersect(r)) && d<t) {t=d; id=i; type=1; }
+   }
    return t<inf;
  }
  Vec radiance(const Ray &r, int depth, unsigned short *Xi){
    double t;                               // distance to intersection
-   int id=0;                               // id of intersected object
-   if (!intersect(r, t, id))
+   int id=0, type;                               // id of intersected object
+   if (!intersect(r, t, id, type))
      return Vec(); // if miss, return black
-   const Sphere &obj = spheres[id];        // the hit object
-   Vec x=r.o+r.d*t, n=(x-obj.p).norm(), nl=n.dot(r.d)<0?n:n*-1, f=obj.c;
+   Vec x = r.o + r.d * t;                  // ray intersection point
+   Vec n, f, e;
+   Refl_t refl;
+   if (type==0) {
+     const Sphere &obj = spheres[id]; // the hit object
+     n=(x-obj.p).norm(); //sphere normal
+     f=obj.c;
+     e=obj.e;
+     refl = obj.refl;
+   } else {
+     const Plane &obj  = planes[id];
+     n=obj.normal;
+     f=obj.c;
+     e=obj.e;
+     refl=obj.refl;
+   }
+   Vec nl = n.dot(r.d)<0 ? n : n*-1; //properly oriented surface normal
    double p = f.x>f.y && f.x>f.z ? f.x : f.y>f.z ? f.y : f.z; // max refl
-   if (++depth>5)
-     if (erand48(Xi)<p) f=f*(1/p);
-   else return obj.e; //R.R.
-   if (obj.refl == DIFF){                  // Ideal DIFFUSE reflection
+   if (++depth>5) if (erand48(Xi)<p) f=f*(1/p); else return e; //R.R.
+   if (refl == DIFF){                  // Ideal DIFFUSE reflection
      double r1=2*M_PI*erand48(Xi), r2=erand48(Xi), r2s=sqrt(r2);
      Vec w=nl, u=((fabs(w.x)>.1?Vec(0,1):Vec(1))%w).norm(), v=w%u;
      Vec d = (u*cos(r1)*r2s + v*sin(r1)*r2s + w*sqrt(1-r2)).norm();
-     return obj.e + f.mult(radiance(Ray(x,d),depth,Xi));
-   } else if (obj.refl == SPEC)            // Ideal SPECULAR reflection
-     return obj.e + f.mult(radiance(Ray(x,r.d-n*2*n.dot(r.d)),depth,Xi));
+     return e + f.mult(radiance(Ray(x,d),depth,Xi));
+   } else if (refl == SPEC)            // Ideal SPECULAR reflection
+     return e + f.mult(radiance(Ray(x,r.d-n*2*n.dot(r.d)),depth,Xi));
    Ray reflRay(x, r.d-n*2*n.dot(r.d));     // Ideal dielectric REFRACTION
    bool into = n.dot(nl)>0;                // Ray from outside going in?
    double nc=1, nt=1.5, nnt=into?nc/nt:nt/nc, ddn=r.d.dot(nl), cos2t;
    if ((cos2t=1-nnt*nnt*(1-ddn*ddn))<0)    // Total internal reflection
-     return obj.e + f.mult(radiance(reflRay,depth,Xi));
+     return e + f.mult(radiance(reflRay,depth,Xi));
    Vec tdir = (r.d*nnt - n*((into?1:-1)*(ddn*nnt+sqrt(cos2t)))).norm();
    double a=nt-nc, b=nt+nc, R0=a*a/(b*b), c = 1-(into?-ddn:tdir.dot(n));
    double Re=R0+(1-R0)*c*c*c*c*c,Tr=1-Re,P=.25+.5*Re,RP=Re/P,TP=Tr/(1-P);
-   return obj.e + f.mult(depth>2 ? (erand48(Xi)<P ?   // Russian roulette
+   return e + f.mult(depth>2 ? (erand48(Xi)<P ?   // Russian roulette
      radiance(reflRay,depth,Xi)*RP:radiance(Ray(x,tdir),depth,Xi)*TP) :
      radiance(reflRay,depth,Xi)*Re+radiance(Ray(x,tdir),depth,Xi)*Tr);
  }
+
+
+
  int main(int argc, char *argv[]){
    int w=1024, h=768, samps = argc==2 ? atoi(argv[1])/4 : 1; // # samples
    Ray cam(Vec(50,52,295.6), Vec(0,-0.042612,-1).norm()); // cam pos, dir

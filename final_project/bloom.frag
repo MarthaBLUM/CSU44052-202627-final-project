@@ -3,7 +3,10 @@ out vec4 FragColor;
 in vec2 uv;
 
 uniform sampler2D sceneTexture;
-uniform float threshold; 
+uniform float threshold;
+uniform float intensity;
+
+vec3 bloom =vec3(0.0);
 
 void main() {
     vec3 color = texture(sceneTexture, uv).rgb;
