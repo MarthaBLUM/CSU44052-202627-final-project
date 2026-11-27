@@ -177,13 +177,41 @@ struct RayTracedMirror {
             normal = (edge1 % edge2).norm();
         }
 
+        /** ray triangle intersection for the models and
+         *
+         * @param ray
+         * @param outU
+         * @param outV
+         * @return 0 if the ray and triangle don't intersect, or if the intersection point is outside of the triangle boundaries
+         */
         double intersect(const Ray& ray,double& outU,double& outV) const {
-            const double EPSILON = 1e-8;
-            Vec edge1 = p1 - p0;
+            const double bias = 1e-8;
+        	double denom= normal.dot(ray.d);
+        	if (fabs(denom)< bias) return 0; //ray and plane are parallel
+
+            Vec edge1 = p1 - p0; //axes of the triangle
             Vec edge2 = p2 - p0;
-            Vec h = ray.d % edge2;
+        /*	double D = -normal.dot(p0); // ray-plane intersection
+        	double t = -(normal.dot(ray.o)+ D)/denom;
+        	if (t<=bias) return 0; //triangle is behind
+        	Vec pHit = ray.o+ ray.d*t;
+
+        	Vec v0p = pHit-p0;
+        	Vec Ne = edge1%v0p; // perpendicular to triangle's plane
+        	if (normal.dot(Ne)<0) return 0; // pHit is on right side
+
+        	Vec v2v1 = p2-p1;
+        	Vec v1p = pHit - p1;
+        	Ne = v2v1%v1p;
+        	if (normal.dot(Ne) <0) return 0; // pHit is on right side
+        	Vec v2v0=p0-p2;
+        	Vec v2p=pHit-p2;
+        	Ne=v2v0%v2p;
+        	if (normal.dot(Ne)<0) return 0; //phit on right side
+*/
+           Vec h = ray.d % edge2; //perpendicular to ray and edge2
             double a = edge1.dot(h);
-            if (fabs(a) < EPSILON) return 0;
+            if (fabs(a) < bias) return 0; // ray is parallel, no hit
 
             double f = 1.0 / a;
             Vec s = ray.o - p0;
@@ -194,8 +222,23 @@ struct RayTracedMirror {
             double v = f * ray.d.dot(q);
             if (v < 0 || u + v > 1) return 0;
             double t = f * edge2.dot(q);
-            if (t <= EPSILON) return 0;
-            outU = u; outV = v;
+            if (t <= bias) return 0;
+        /*	double d00 = edge1.dot(edge1);
+        	double d01 = edge1.dot(edge2);
+        	double d11 = edge2.dot(edge2);
+
+        	double d20 = v0p.dot(edge1);
+        	double d21 = v0p.dot(edge2);
+
+        	double denomUV = d00 * d11 - d01 * d01;
+
+        	if (fabs(denomUV) < bias) return 0;
+
+        	outU = (d11 * d20 - d01 * d21) / denomUV;
+        	outV = (d00 * d21 - d01 * d20) / denomUV;
+        	if (outU < -bias || outV < -bias || outU + outV > 1.0 + bias)
+        		return 0;*/
+        	outU=u; outV=v;
             return t;
         }
     };
@@ -213,42 +256,36 @@ struct RayTracedMirror {
             Vec op = p - ray.o;
             double b = op.dot(ray.d);
             double det = b*b - op.dot(op) + rad*rad;
-
             if (det < 0) return 0;
-
             det = sqrt(det);
             double t = b - det;
-            const double EPSILON = 1e-4;
+            const double bias = 1e-4;
 
-            if (t > EPSILON) return t;
+            if (t > bias) return t;
             t = b + det;
-            return t > EPSILON ? t : 0;
+            return t > bias ? t : 0;
         }
     };
 
     struct Mirror {
         Vec p0, p1, p2, p3;
-
         Vec center;
         Vec normal;
         Vec u, v;
 
         double width;
         double height;
-    	int textureWidth = 128;
-    	int textureHeight = 128;
+    	int textureWidth = 64;
+    	int textureHeight = 64;
     	GLuint textureID;
     	std::vector<glm::vec3> pixelBuffer;
 
         Mirror(Vec a, Vec b, Vec c, Vec d)
             : p0(a), p1(b), p2(c), p3(d) {
             center = (p0 + p1 + p2 + p3) * 0.25;
-
             u = (p1 - p0).norm();
             v = (p3 - p0).norm();
-
             normal = (u % v).norm();
-
             width = (p1 - p0).dot(u);
             height = (p3 - p0).dot(v);
         }
@@ -257,14 +294,14 @@ struct RayTracedMirror {
             return center+ u * ((x - 0.5) * width)+ v * ((y - 0.5) * height);
         }
     	void initialise() {
-        	pixelBuffer.resize(textureWidth * textureHeight);
+        	pixelBuffer.assign(textureWidth * textureHeight, glm::vec3(0.0f));
 
         	glGenTextures(1, &textureID);
         	glBindTexture(GL_TEXTURE_2D, textureID);
 
         	glTexImage2D(
 				GL_TEXTURE_2D, 0, GL_RGB,
-				width, height, 0,
+				textureWidth, textureHeight, 0,
 				GL_RGB, GL_FLOAT, nullptr
 			);
 
@@ -278,7 +315,7 @@ struct RayTracedMirror {
     std::vector<Mirror> mirrors;
 
     Sphere spheres[1] = {
-        Sphere(10,Vec(0, 298, 0),Vec(),Vec(),DIFF)
+        Sphere(10,Vec(lightPosition.x, lightPosition.y, lightPosition.z),Vec(),Vec(),DIFF)
     };
 
     bool intersect(const Ray& ray,double& t, int& id, int& type) {
@@ -287,25 +324,16 @@ struct RayTracedMirror {
         // Type 0: sphere (light)
         for (int i = 0; i < numSpheres; ++i) {
             double d = spheres[i].intersect(ray);
-            if (d > 0 && d < t) {
-                t = d;
-                id = i;
-                type = 0;
-            }
+            if (d > 0 && d < t) {t = d;id = i;type = 0;}
         }
         // Type 1: triangle
         for (int i = 0; i < (int)triangles.size(); ++i) {
             double u, v;
             double d = triangles[i].intersect(ray, u, v);
-            if (d > 0 && d < t) {
-                t = d;
-                id = i;
-                type = 1;
-            }
+            if (d > 0 && d < t) {t = d;id = i;type = 1;}
         }
 		return t < INF;
     }
-
     double clamp(double x) {return x < 0 ? 0 : x > 1 ? 1 : x;}
     int toInt(double x) {return int(pow(clamp(x), 1.0 / 2.2) * 255 + 0.5);}
 
@@ -336,46 +364,53 @@ struct RayTracedMirror {
         double p = f.x > f.y && f.x > f.z ? f.x : f.y > f.z ? f.y : f.z;
 
         if (++depth > 5) {
-            if (erand48(Xi) < p)
-                f = f * (1.0 / p);
-            else
-                return e;
+            if (erand48(Xi) < p) f = f * (1.0 / p);
+            else return e;
         }
-
         if (refl == DIFF) {// Diffuse reflection
             double r1 = 2 * M_PI * erand48(Xi);
             double r2 = erand48(Xi);
             double r2s = sqrt(r2);
-
             Vec w = nl;
             Vec u = ((fabs(w.x) > 0.1 ? Vec(0,1) : Vec(1,0,0)) % w).norm();
-
             Vec v = w % u;
             Vec d = (u * cos(r1) * r2s + v * sin(r1) * r2s + w * sqrt(1-r2)).norm();
-            return e + f.mult(radiance(Ray(x,d), depth, Xi));
+        	//tmp
+        	Vec toLight = spheres[0].p - x;
+        	double dist2 = toLight.dot(toLight);
+        	double dist = sqrt(dist2);
+        	Vec wi = toLight * (1.0 / dist);
+        	double cosSurface = std::max(0.0, nl.dot(wi));
+        	bool blocked = false;
+        	Ray shadowRay(x + nl * 0.05, wi);
+
+        	for (const Triangle& tri : triangles) {
+        		double u, v;
+        		double hit = tri.intersect(shadowRay, u, v);
+        		if (hit > 1e-4 && hit < dist - 1e-4) {blocked = true; break;}
+        	}
+        	Vec direct;
+        	if (!blocked && cosSurface > 0.0) {
+        		double attenuation = 10.0 / dist2;
+        		direct = spheres[0].e * (cosSurface * attenuation);
+        	}
+        	return e + direct.mult(f) + f.mult(radiance(Ray(x+nl*0.01, d), depth, Xi));
         }
         if (refl == SPEC) { // Specular reflection
             Vec d = r.d - n * 2 * n.dot(r.d);
-            return e + f.mult(radiance(Ray(x,d), depth, Xi));
+            return e + f.mult(radiance(Ray(x+nl*0.01,d), depth, Xi));
         }
-
         // Refraction
         Ray reflRay(x, r.d - n * 2 * n.dot(r.d));
         bool into = n.dot(nl) > 0;
-
         double nc = 1;
         double nt = 1.5;
         double nnt = into ? nc/nt : nt/nc;
-
         double ddn = r.d.dot(nl);
         double cos2t;
-
         if ((cos2t = 1 - nnt*nnt*(1-ddn*ddn)) < 0) return e + f.mult(radiance(reflRay, depth, Xi));
 
-        Vec tdir = (
-            r.d*nnt -
-            n*((into ? 1 : -1)*(ddn*nnt + sqrt(cos2t)))
-        ).norm();
+        Vec tdir = (r.d*nnt -n*((into ? 1 : -1)*(ddn*nnt + sqrt(cos2t)))).norm();
 
         double a = nt - nc;
         double b = nt + nc;
@@ -389,17 +424,9 @@ struct RayTracedMirror {
         double RP = Re/P;
         double TP = Tr/(1-P);
 
-        if (depth > 2) {
-            return e + f.mult(
-                erand48(Xi) < P
-                ? radiance(reflRay, depth, Xi)*RP
-                : radiance(Ray(x,tdir), depth, Xi)*TP
-            );
-        }
-        return e + f.mult(
-            radiance(reflRay, depth, Xi)*Re +
-            radiance(Ray(x,tdir), depth, Xi)*Tr
-        );
+        if (depth > 2) return e + f.mult(erand48(Xi) < P ? radiance(reflRay, depth, Xi)*RP : radiance(Ray(x,tdir), depth, Xi)*TP);
+
+        return e + f.mult(radiance(reflRay, depth, Xi)*Re + radiance(Ray(x,tdir), depth, Xi)*Tr);
     }
 
     void initialise() {
@@ -413,7 +440,7 @@ struct RayTracedMirror {
             lightPosition.z
         );
 
-        double scale = 0.0005;
+        double scale = 0.005;
         spheres[0].e = Vec(
             lightIntensity.x * scale,
             lightIntensity.y * scale,
@@ -431,9 +458,9 @@ struct RayTracedMirror {
                 int idx = y * mirror.textureWidth + x;
                 Vec accumColor;
             	unsigned short Xi[3] = {
-            		(unsigned short)(x*347+1),
-					(unsigned short)(y*31+1),
-					(unsigned short)(idx*8+1)
+            		(unsigned short)(idx * 127 + 17),
+					(unsigned short)(idx * 73 + 31),
+					(unsigned short)(idx * 199 + 47)
 				};
                 for (int s = 0; s < samples; ++s) {
                     double xn = (x + erand48(Xi)) / mirror.textureWidth;
@@ -441,15 +468,20 @@ struct RayTracedMirror {
                     Vec pixelWorldPos = mirror.getPoint(xn, yn);
                     Vec incomingDir = (pixelWorldPos - camOrigin).norm();
 
-                    Vec reflectedDir = incomingDir - mirror.normal * (2.0 * incomingDir.dot(mirror.normal));
-                	reflectedDir.norm();
-                    Vec rayOrigin = pixelWorldPos + mirror.normal * 0.01;
+                    Vec reflectedDir = (incomingDir - mirror.normal * (2.0 * incomingDir.dot(mirror.normal))).norm();
+                	Vec rayOrigin = pixelWorldPos + mirror.normal * 0.01;
                     Ray reflectedRay(rayOrigin, reflectedDir);
                     accumColor = accumColor + radiance(reflectedRay, 0, Xi);
                 }
 
-                accumColor = accumColor * (1.0 / samples);
-                mirror.pixelBuffer[idx] = glm::vec3(clamp(accumColor.x),clamp(accumColor.y),clamp(accumColor.z));
+            	Vec avgColour = accumColor *(1.0/samples);
+            	glm::vec3 finalColour = glm::vec3(pow(clamp(avgColour.x), 1/2.2), pow(clamp(avgColour.y), 1/2.2), pow(clamp(avgColour.z), 1/2.2));
+            //	glm::vec3 finalColour = glm::vec3(pow(clamp(accumColor.x), 1/2.2), pow(clamp(accumColor.y), 1/2.2), pow(clamp(accumColor.z), 1/2.2));
+
+
+            	glm::vec3 oldColour = mirror.pixelBuffer[idx];
+            	//mirror.pixelBuffer[idx] = oldColour * 0.7f + finalColour * 0.3f;
+            	mirror.pixelBuffer[idx] = finalColour;
             }
         }
 
@@ -473,80 +505,28 @@ struct RayTracedMirror {
     }
 };
 
-struct BirdBox {
+struct Corridor {
 
-	GLfloat vertex_buffer_data[60] = {
-		//floor
-		-274.8f, 0.0f, 279.6f,
-		 278.0f, 0.0f, 279.6f,
-		 278.0f, 0.0f, -279.6f,
-		-271.6f, 0.0f, -279.6f,
+	std::vector<GLfloat> vertex_buffer_data;
+	std::vector<GLfloat> uv_buffer_data;
+	std::vector<GLfloat> normal_buffer_data;
+	std::vector<GLfloat> color_buffer_data;
+	std::vector<GLuint> combined_indices;
 
-		// Ceiling (Y = 548.8)
-		-278.0f, 548.8f, 279.6f,
-		-278.0f, 548.8f, -279.6f,
-		 278.0f, 548.8f, -279.6f,
-		 278.0f, 548.8f, 279.6f,
+	std::vector<GLuint> floor_indices;
+	std::vector<GLuint> ceiling_indices;
+	std::vector<GLuint> wall_indices;
 
-		// Left wall
-		-274.8f, 0.0f, 279.6f,
-		-271.6f, 0.0f, -279.6f,
-		-278.0f, 548.8f, -279.6f,
-		-278.0f, 548.8f, 279.6f,
+	// Separate mirror geometry buffers
+	std::vector<GLfloat> mirror_vertex_buffer_data;
+	std::vector<GLfloat> mirror_uv_buffer_data;
+	std::vector<GLuint> mirror_indices;
 
-		// Right wall
-		 278.0f, 0.0f,   -279.6f,
-		 278.0f, 0.0f,    279.6f,
-		 278.0f, 548.8f,  279.6f,
-		 278.0f, 548.8f, -279.6f,
+	GLuint mirrorVertexBufferID;
+	GLuint mirrorUvBufferID;
+	GLuint mirrorIndexBufferID;
 
-		// Mirror panel (e.g., placed on the back wall or side wall)
-		-50.0f,   0.0f, -279.5f,   // Bottom-left
-		 50.0f,   0.0f, -279.5f,  // Bottom-right
-		 50.0f, 548.8f, -279.5f,  // Top-right
-		-50.0f, 548.8f, -279.5f,  // Top-left
-	};
-
-	GLfloat uv_buffer_data[40] = {
-		// Floor
-		0.0f, 0.0f,//bottom left of img
-		1.0f, 0.0f,// bottom right
-		1.0f, 1.0f,//top right
-		0.0f, 1.0f,//top left
-		// Ceiling
-		0.0f, 0.0f,
-		1.0f, 0.0f,
-		1.0f, 1.0f,
-		0.0f, 1.0f,
-		// left wall
-		0.0f, 0.0f,
-		1.0f, 0.0f,
-		1.0f, 1.0f,
-		0.0f, 1.0f,
-		// right wall
-		0.0f, 0.0f,
-		1.0f, 0.0f,
-		1.0f, 1.0f,
-		0.0f, 1.0f,
-		//mirror
-		0.0f, 0.0f,
-		1.0f, 0.0f,
-		1.0f, 1.0f,
-		0.0f, 1.0f,
-	};
-
-	GLfloat normal_buffer_data[60] ;
-	GLfloat color_buffer_data[60] ;
-
-	GLuint index_buffer_data[30] = {
-		//room
-		0, 1, 2, 0, 2, 3,
-		4, 5, 6, 4, 6, 7,
-		8, 9, 10, 8, 10, 11,
-		12, 13, 14, 12, 14, 15,
-		16, 17,18, 16, 18, 19,
-	};
-
+	std::vector<RayTracedMirror::Mirror> mirrors;
 	// OpenGL buffers
 	GLuint vertexArrayID;
 	GLuint vertexBufferID;
@@ -570,62 +550,215 @@ struct BirdBox {
 	GLuint timeLocationID;
 	GLuint isMirrorID;
 
+	void extendCorridor(float zMin, float zMax) {
+		bool addMirror = (rand() % 2 != 0);
+		addCorridorSegment(zMin, zMax, addMirror);
+
+		combined_indices.clear();
+		combined_indices.insert(combined_indices.end(), floor_indices.begin(), floor_indices.end());
+		combined_indices.insert(combined_indices.end(), ceiling_indices.begin(), ceiling_indices.end());
+		combined_indices.insert(combined_indices.end(), wall_indices.begin(), wall_indices.end());
+		combined_indices.insert(combined_indices.end(), mirror_indices.begin(), mirror_indices.end());
+
+		normal_buffer_data.resize(vertex_buffer_data.size());
+		loadNormalBuffer(vertex_buffer_data.data(), vertex_buffer_data.size(), normal_buffer_data.data());
+
+		glBindBuffer(GL_ARRAY_BUFFER, vertexBufferID);
+		glBufferData(GL_ARRAY_BUFFER, vertex_buffer_data.size() * sizeof(GLfloat), vertex_buffer_data.data(), GL_STATIC_DRAW);
+
+		glBindBuffer(GL_ARRAY_BUFFER, uvBufferID);
+		glBufferData(GL_ARRAY_BUFFER, uv_buffer_data.size() * sizeof(GLfloat), uv_buffer_data.data(), GL_STATIC_DRAW);
+
+		glBindBuffer(GL_ARRAY_BUFFER, colorBufferID);
+		glBufferData(GL_ARRAY_BUFFER, color_buffer_data.size() * sizeof(GLfloat), color_buffer_data.data(), GL_STATIC_DRAW);
+
+		glBindBuffer(GL_ARRAY_BUFFER, normalBufferID);
+		glBufferData(GL_ARRAY_BUFFER, normal_buffer_data.size() * sizeof(GLfloat), normal_buffer_data.data(), GL_STATIC_DRAW);
+
+		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBufferID);
+		glBufferData(GL_ELEMENT_ARRAY_BUFFER, combined_indices.size() * sizeof(GLuint), combined_indices.data(), GL_STATIC_DRAW);
+
+		glGenBuffers(1, &mirrorVertexBufferID);
+		glBindBuffer(GL_ARRAY_BUFFER, mirrorVertexBufferID);
+		glBufferData(GL_ARRAY_BUFFER, mirror_vertex_buffer_data.size() * sizeof(GLfloat), mirror_vertex_buffer_data.data(), GL_STATIC_DRAW);
+
+		glGenBuffers(1, &mirrorUvBufferID);
+		glBindBuffer(GL_ARRAY_BUFFER, mirrorUvBufferID);
+		glBufferData(GL_ARRAY_BUFFER, mirror_uv_buffer_data.size() * sizeof(GLfloat), mirror_uv_buffer_data.data(), GL_STATIC_DRAW);
+
+		glGenBuffers(1, &mirrorIndexBufferID);
+		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mirrorIndexBufferID);
+		glBufferData(GL_ELEMENT_ARRAY_BUFFER, mirror_indices.size() * sizeof(GLuint), mirror_indices.data(), GL_STATIC_DRAW);
+	}
+
+	void addCorridorSegment(float zMin, float zMax, bool hasMirror) {
+		unsigned int baseIndex = vertex_buffer_data.size() / 3;
+		float xLeft=-278.0f;
+		float xRight = 278.0f;
+		float floor=0.0f;
+		float ceiling= 548.8f;
+
+		std::vector<GLfloat> segmentVertices = {
+			// Floor
+			xLeft, floor, zMin,
+			xLeft, floor, zMax,
+			xRight,floor, zMax,
+			xRight,floor, zMin,
+			// Ceiling
+			xLeft, ceiling, zMax,
+			xLeft, ceiling, zMin,
+			xRight, ceiling, zMin,
+			xRight, ceiling, zMax,
+			// Left wall
+			xLeft, floor, zMax,
+			xLeft, floor, zMin,
+			xLeft, ceiling,zMin,
+			xLeft, ceiling,zMax,
+			// Right wall
+			xRight, floor, zMin,
+			xRight, floor, zMax,
+			xRight, ceiling,zMax,
+			xRight, ceiling,zMin
+		};
+		vertex_buffer_data.insert(vertex_buffer_data.end(), segmentVertices.begin(), segmentVertices.end());
+
+		std::vector<GLfloat> segmentUVs = {
+			0.0f, 0.0f,  1.0f, 0.0f,  1.0f, 1.0f,  0.0f, 1.0f, // Floor
+			0.0f, 0.0f,  1.0f, 0.0f,  1.0f, 1.0f,  0.0f, 1.0f, // Ceiling
+			0.0f, 0.0f,  1.0f, 0.0f,  1.0f, 1.0f,  0.0f, 1.0f, // Left wall
+			0.0f, 0.0f,  1.0f, 0.0f,  1.0f, 1.0f,  0.0f, 1.0f  // Right wall
+		};
+		uv_buffer_data.insert(uv_buffer_data.end(), segmentUVs.begin(), segmentUVs.end());
+		for (size_t i = 0; i < segmentVertices.size(); ++i) {color_buffer_data.push_back(1.0f);}
+		// Floor indices
+		floor_indices.push_back(baseIndex + 0); floor_indices.push_back(baseIndex + 1); floor_indices.push_back(baseIndex + 2);
+		floor_indices.push_back(baseIndex + 0); floor_indices.push_back(baseIndex + 2); floor_indices.push_back(baseIndex + 3);
+
+		// Ceiling indices
+		ceiling_indices.push_back(baseIndex + 4); ceiling_indices.push_back(baseIndex + 6); ceiling_indices.push_back(baseIndex + 5);
+		ceiling_indices.push_back(baseIndex + 4); ceiling_indices.push_back(baseIndex + 7); ceiling_indices.push_back(baseIndex + 6);
+		// Left wall indices
+		wall_indices.push_back(baseIndex + 8); wall_indices.push_back(baseIndex + 9); wall_indices.push_back(baseIndex + 10);
+		wall_indices.push_back(baseIndex + 8); wall_indices.push_back(baseIndex + 10); wall_indices.push_back(baseIndex + 11);
+
+		// Right wall indices
+		wall_indices.push_back(baseIndex + 12); wall_indices.push_back(baseIndex + 13); wall_indices.push_back(baseIndex + 14);
+		wall_indices.push_back(baseIndex + 12); wall_indices.push_back(baseIndex + 14); wall_indices.push_back(baseIndex + 15);
+
+		if (hasMirror) {
+			float wallX = (rand() % 2 == 0) ? (xLeft + 10.0f) : (xRight - 10.0f);
+			unsigned int mirrorBaseIndex = mirror_vertex_buffer_data.size() / 3;
+
+			std::vector<GLfloat> mirrorVertices = {
+				wallX, 100.0f, zMax - 50.0f,
+				wallX, 100.0f, zMin + 50.0f,
+				wallX, 450.0f, zMin + 50.0f,
+				wallX, 450.0f, zMax - 50.0f
+			};
+			mirror_vertex_buffer_data.insert(mirror_vertex_buffer_data.end(), mirrorVertices.begin(), mirrorVertices.end());
+
+			std::vector<GLfloat> mirrorUVs = { 0.0f, 0.0f,  1.0f, 0.0f,  1.0f, 1.0f,  0.0f, 1.0f };
+			mirror_uv_buffer_data.insert(mirror_uv_buffer_data.end(), mirrorUVs.begin(), mirrorUVs.end());
+
+			mirror_indices.push_back(mirrorBaseIndex + 0);
+			mirror_indices.push_back(mirrorBaseIndex + 1);
+			mirror_indices.push_back(mirrorBaseIndex + 2);
+			mirror_indices.push_back(mirrorBaseIndex + 0);
+			mirror_indices.push_back(mirrorBaseIndex + 2);
+			mirror_indices.push_back(mirrorBaseIndex + 3);
+
+			mirrors.emplace_back(
+				RayTracedMirror::Vec(wallX, 100.0f, zMax - 50.0f),
+				RayTracedMirror::Vec(wallX, 100.0f, zMin + 50.0f),
+				RayTracedMirror::Vec(wallX, 450.0f, zMin + 50.0f),
+				RayTracedMirror::Vec(wallX, 450.0f, zMax - 50.0f)
+			);
+		}
+	}
+
 	std::vector<RayTracedMirror::Triangle> getRayTracePlanes() const {
         std::vector<RayTracedMirror::Triangle> triangles;
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < vertex_buffer_data.size() / 12; i++) {
             int offset = i * 12; // 4 vertices * 3 coordinates
             RayTracedMirror::Vec p1(vertex_buffer_data[offset], vertex_buffer_data[offset+1], vertex_buffer_data[offset+2]);
             RayTracedMirror::Vec p2(vertex_buffer_data[offset+3], vertex_buffer_data[offset+4], vertex_buffer_data[offset+5]);
             RayTracedMirror::Vec p3(vertex_buffer_data[offset+6], vertex_buffer_data[offset+7], vertex_buffer_data[offset+8]);
             RayTracedMirror::Vec p4(vertex_buffer_data[offset+9], vertex_buffer_data[offset+10], vertex_buffer_data[offset+11]);
+            RayTracedMirror::Refl_t refl = RayTracedMirror::DIFF;
+        	RayTracedMirror::Vec colour = RayTracedMirror::Vec(0.7, 0.7, 0.7);
 
-            // Index 4 is the mirror SPEC, 0-3 are DIFF
-            RayTracedMirror::Refl_t refl = (i == 4) ? RayTracedMirror::SPEC : RayTracedMirror::DIFF;
-        	RayTracedMirror::Vec colour;
-        	if      (i == 0) colour = RayTracedMirror::Vec(0.7, 0.7, 0.7); // Floor
-        	else if (i == 1) colour = RayTracedMirror::Vec(0.7, 0.7, 0.7); // Ceiling
-        	else if (i == 2) colour = RayTracedMirror::Vec(0.8, 0.1, 0.1); // Left wall (Red)
-        	else if (i == 3) colour = RayTracedMirror::Vec(0.1, 0.8, 0.1); // Right wall (Green)
-        	else             colour = RayTracedMirror::Vec(0.9, 0.9, 0.9); // Mirror
-            triangles.push_back(RayTracedMirror::Triangle(p1, p2, p3, refl, RayTracedMirror::Vec(), colour));
+        	triangles.push_back(RayTracedMirror::Triangle(p1, p2, p3, refl, RayTracedMirror::Vec(), colour));
             triangles.push_back(RayTracedMirror::Triangle(p1, p3, p4, refl, RayTracedMirror::Vec(), colour));
         }
+		for (int i = 0; i < mirror_vertex_buffer_data.size() / 12; i++) {
+			int offset = i * 12; // 4 vertices * 3 coordinates
+			RayTracedMirror::Vec p1(mirror_vertex_buffer_data[offset], mirror_vertex_buffer_data[offset+1], mirror_vertex_buffer_data[offset+2]);
+			RayTracedMirror::Vec p2(mirror_vertex_buffer_data[offset+3], mirror_vertex_buffer_data[offset+4], mirror_vertex_buffer_data[offset+5]);
+			RayTracedMirror::Vec p3(mirror_vertex_buffer_data[offset+6], mirror_vertex_buffer_data[offset+7], mirror_vertex_buffer_data[offset+8]);
+			RayTracedMirror::Vec p4(mirror_vertex_buffer_data[offset+9], mirror_vertex_buffer_data[offset+10], mirror_vertex_buffer_data[offset+11]);
+			RayTracedMirror::Refl_t refl = RayTracedMirror::SPEC;
+            RayTracedMirror::Vec colour = RayTracedMirror::Vec(1, 1, 1);
+
+			triangles.push_back(RayTracedMirror::Triangle(p1, p2, p3, refl, RayTracedMirror::Vec(), colour));
+			triangles.push_back(RayTracedMirror::Triangle(p1, p3, p4, refl, RayTracedMirror::Vec(), colour));
+		}
         return triangles;
     }
 
 	void initialize() {
+		for (float z = 300.0f; z > -900.0f; z -= 559.2f) {
+			bool addMirror= z==300.0f ? true :  rand()%2!=0;
+			addCorridorSegment(z - 559.2f, z, addMirror);
+		}
+		combined_indices.insert(combined_indices.end(), floor_indices.begin(), floor_indices.end());
+		combined_indices.insert(combined_indices.end(), ceiling_indices.begin(), ceiling_indices.end());
+		combined_indices.insert(combined_indices.end(), wall_indices.begin(), wall_indices.end());
+		combined_indices.insert(combined_indices.end(), mirror_indices.begin(), mirror_indices.end());
+
 		// Create a vertex array object
 		glGenVertexArrays(1, &vertexArrayID);
 		glBindVertexArray(vertexArrayID);
 
-		// Create a vertex buffer object to store the vertex data
 		glGenBuffers(1, &vertexBufferID);
 		glBindBuffer(GL_ARRAY_BUFFER, vertexBufferID);
-		glBufferData(GL_ARRAY_BUFFER, sizeof(vertex_buffer_data), vertex_buffer_data, GL_STATIC_DRAW);
+		glBufferData(GL_ARRAY_BUFFER, vertex_buffer_data.size() * sizeof(GLfloat), vertex_buffer_data.data(), GL_STATIC_DRAW);
 
-		// Create a uv buffer object to store the uv data
 		glGenBuffers(1, &uvBufferID);
 		glBindBuffer(GL_ARRAY_BUFFER, uvBufferID);
-		glBufferData(GL_ARRAY_BUFFER, sizeof(uv_buffer_data), uv_buffer_data, GL_STATIC_DRAW);
+		glBufferData(GL_ARRAY_BUFFER, uv_buffer_data.size() * sizeof(GLfloat), uv_buffer_data.data(), GL_STATIC_DRAW);
 
-		// Create a vertex buffer object to store the color data
-		for (int i = 0; i < 60; i++) {
-			color_buffer_data[i] = 1.0f;
-		}
 		glGenBuffers(1, &colorBufferID);
 		glBindBuffer(GL_ARRAY_BUFFER, colorBufferID);
-		glBufferData(GL_ARRAY_BUFFER, sizeof(color_buffer_data), color_buffer_data, GL_STATIC_DRAW);
+		glBufferData(GL_ARRAY_BUFFER, color_buffer_data.size() * sizeof(GLfloat), color_buffer_data.data(), GL_STATIC_DRAW);
 
 		// Create a vertex buffer object to store the vertex normals
-		loadNormalBuffer(vertex_buffer_data, 60, normal_buffer_data);
+		normal_buffer_data.resize(vertex_buffer_data.size());
+		loadNormalBuffer(vertex_buffer_data.data(), vertex_buffer_data.size(), normal_buffer_data.data());
+
 		glGenBuffers(1, &normalBufferID);
 		glBindBuffer(GL_ARRAY_BUFFER, normalBufferID);
-		glBufferData(GL_ARRAY_BUFFER, sizeof(normal_buffer_data), normal_buffer_data, GL_STATIC_DRAW);
+		glBufferData(GL_ARRAY_BUFFER, normal_buffer_data.size()*sizeof(GLfloat), normal_buffer_data.data(), GL_STATIC_DRAW);
 
-		// Create an index buffer object to store the index data that defines triangle faces
 		glGenBuffers(1, &indexBufferID);
 		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBufferID);
-		glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(index_buffer_data), index_buffer_data, GL_STATIC_DRAW);
+		glBufferData(GL_ELEMENT_ARRAY_BUFFER, combined_indices.size()* sizeof(GLuint), combined_indices.data(), GL_STATIC_DRAW);
+
+		glGenBuffers(1, &indexBufferID);
+		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBufferID);
+		glBufferData(GL_ELEMENT_ARRAY_BUFFER, combined_indices.size()* sizeof(GLuint), combined_indices.data(), GL_STATIC_DRAW);
+
+		// Add these lines to initialize the mirror buffers on startup:
+		glGenBuffers(1, &mirrorVertexBufferID);
+		glBindBuffer(GL_ARRAY_BUFFER, mirrorVertexBufferID);
+		glBufferData(GL_ARRAY_BUFFER, mirror_vertex_buffer_data.size() * sizeof(GLfloat), mirror_vertex_buffer_data.data(), GL_STATIC_DRAW);
+
+		glGenBuffers(1, &mirrorUvBufferID);
+		glBindBuffer(GL_ARRAY_BUFFER, mirrorUvBufferID);
+		glBufferData(GL_ARRAY_BUFFER, mirror_uv_buffer_data.size() * sizeof(GLfloat), mirror_uv_buffer_data.data(), GL_STATIC_DRAW);
+
+		glGenBuffers(1, &mirrorIndexBufferID);
+		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mirrorIndexBufferID);
+		glBufferData(GL_ELEMENT_ARRAY_BUFFER, mirror_indices.size() * sizeof(GLuint), mirror_indices.data(), GL_STATIC_DRAW);
 
 		// Create and compile our GLSL program from the shaders
 		programID = LoadShadersFromFile("../final_project/box.vert", "../final_project/box.frag");
@@ -690,31 +823,34 @@ struct BirdBox {
 		glActiveTexture(GL_TEXTURE0);
 		glUniform1i(textureSamplerID, 0);
 		glBindTexture(GL_TEXTURE_2D, floorTextureID);
-		glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, (void*)(0 * sizeof(GLuint)));
-		// Draw ceiling
+		glDrawElements(GL_TRIANGLES, floor_indices.size(), GL_UNSIGNED_INT, (void*)0);
+
+		// Draw all ceilings
 		glBindTexture(GL_TEXTURE_2D, ceilingTextureID);
-		glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, (void*)(6 * sizeof(GLuint)));
-		//Draw the walls
+		glDrawElements(GL_TRIANGLES, ceiling_indices.size(), GL_UNSIGNED_INT, (void*)(floor_indices.size() * sizeof(GLuint)));
+
+		// Draw all walls
 		glBindTexture(GL_TEXTURE_2D, wallTextureID);
-		glDrawElements(GL_TRIANGLES, 12, GL_UNSIGNED_INT, (void*)(12 * sizeof(GLuint)));
+		glDrawElements(GL_TRIANGLES, wall_indices.size(), GL_UNSIGNED_INT, (void*)((floor_indices.size() + ceiling_indices.size()) * sizeof(GLuint)));
 
-		//Draw the mirror
+		//Draw the mirrors
 		glUniform1i(isMirrorID, 1);
-		glBindTexture(GL_TEXTURE_2D, mirrorTextureID);
-		glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, (void*)(24 * sizeof(GLuint)));
-
-		// Draw the box
-		/*glDrawElements(
-			GL_TRIANGLES,      // mode
-			42,    			   // number of indices
-			GL_UNSIGNED_INT,   // type
-			(void*)0           // element array buffer offset
-		);*/
+		glDisableVertexAttribArray(1);
+		glDisableVertexAttribArray(3);
+		glBindBuffer(GL_ARRAY_BUFFER, mirrorVertexBufferID);
+		glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, 0);
+		glBindBuffer(GL_ARRAY_BUFFER, mirrorUvBufferID);
+		glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 0, 0);
+		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mirrorIndexBufferID);
+		// Loop through each generated mirror and draw its specific triangles with its unique texture
+		for (size_t i = 0; i < mirrors.size(); ++i) {
+			glBindTexture(GL_TEXTURE_2D, mirrors[i].textureID);
+			glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, (void*)(i * 6 * sizeof(GLuint)));
+		}
 
 		glDisableVertexAttribArray(0);
 		glDisableVertexAttribArray(1);
 		glDisableVertexAttribArray(2);
-		glDisableVertexAttribArray(3);
 		glBindVertexArray(0);
 	}
 
@@ -724,6 +860,9 @@ struct BirdBox {
 		glDeleteBuffers(1, &colorBufferID);
 		glDeleteBuffers(1, &indexBufferID);
 		glDeleteBuffers(1, &normalBufferID);
+		glDeleteBuffers(1, &mirrorIndexBufferID);
+		glDeleteBuffers(1, &mirrorUvBufferID);
+		glDeleteBuffers(1, &mirrorVertexBufferID);
 		glDeleteVertexArrays(1, &vertexArrayID);
 		glDeleteProgram(programID);
 	}
@@ -1120,16 +1259,20 @@ struct ShadowMap {
 		glUniformMatrix4fv(shadowLightSpaceID, 1, GL_FALSE, &lightSpaceMatrix[0][0]);
 	}
 
-	void renderShadow(GLuint vao, GLuint vertexBuffer, GLuint indexCount,const glm::mat4& modelMatrix) {
+	void renderShadow(GLuint vao, GLuint vertexBuffer, GLuint indexBuffer, GLuint indexCount,const glm::mat4& modelMatrix) {
 		glUniformMatrix4fv(shadowModelID, 1, GL_FALSE, &modelMatrix[0][0]);
 
 		glBindVertexArray(vao);
 		glBindBuffer(GL_ARRAY_BUFFER, vertexBuffer);
+		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBuffer);
+
 		glEnableVertexAttribArray(0);
 		glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, (void*)0);
 		glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, (void*)0);
+
 		glDisableVertexAttribArray(0);
 		glBindVertexArray(0);
+		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
 	}
 	void renderModelShadow( const glm::mat4& modelMatrix, const Model model) {
 		glUniformMatrix4fv(shadowModelID, 1, GL_FALSE, &modelMatrix[0][0]);
@@ -1178,11 +1321,13 @@ struct ShadowMap {
 
 
 void updateCameraPos() {
-	float rCos = viewDistance * cos(viewPolar);
-	eye_center.x = lookat.x + rCos*cos(viewAzimuth);
-	eye_center.y = lookat.y + viewDistance * sin(viewPolar);
-	eye_center.z = lookat.z + rCos * sin(viewAzimuth);
+	float azimuth = glm::radians(viewAzimuth);
+	float polar = glm::radians(viewPolar);
+	float rCos = viewDistance * cos(polar);
 
+	eye_center.x = lookat.x + rCos * cos(azimuth);
+	eye_center.y = lookat.y + viewDistance * sin(polar);
+	eye_center.z = lookat.z + rCos * sin(azimuth);
 }
 
 int main(void)
@@ -1233,17 +1378,12 @@ int main(void)
 	glEnable(GL_CULL_FACE);
 
 	// Initialise 3D models
-	BirdBox birdBox;
-	birdBox.initialize();
+	Corridor corridors;
+	corridors.initialize();
 
 	RayTracedMirror mirror;
-	mirror.triangles = birdBox.getRayTracePlanes();
-	mirror.mirrors.emplace_back(
-	 RayTracedMirror::Vec(-50, 0, -279.5),
-	RayTracedMirror::Vec(50, 0, -279.5),
-	 RayTracedMirror::Vec(50, 548.8, -279.5),
-	RayTracedMirror::Vec(-50, 548.8, -279.5)
-	);
+	mirror.triangles = corridors.getRayTracePlanes();
+	mirror.mirrors = corridors.mirrors;
 	mirror.initialise();
 
 	//Model pigeon
@@ -1260,9 +1400,7 @@ int main(void)
 	projectionMatrix = glm::perspective(glm::radians(FoV), (float)windowWidth / windowHeight, zNear, zFar);
 
 	// Set eye location
-    eye_center.y = viewDistance * cos(viewPolar);
-    eye_center.x = viewDistance * cos(viewAzimuth);
-    eye_center.z = viewDistance * sin(viewAzimuth);
+    updateCameraPos();
 
 	// for mock cowboy_pgieon animation
 	float cowboy_pigeonCurrY = 190.0f;
@@ -1308,7 +1446,7 @@ int main(void)
 
 		shadowMap.initialize(lightSpaceMatrix);
 
-		shadowMap.renderShadow(birdBox.vertexArrayID, birdBox.vertexBufferID, 30, birdBoxModelMatrix);
+		shadowMap.renderShadow(corridors.vertexArrayID, corridors.vertexBufferID, corridors.indexBufferID, corridors.combined_indices.size(), birdBoxModelMatrix);
 		shadowMap.renderModelShadow(spionModelMatrix, spion);
 		shadowMap.renderModelShadow(cowboy_pigonModelMatrix, cowboy_pigeon);
 
@@ -1328,7 +1466,7 @@ int main(void)
 
 		glm::mat4 vp = projectionMatrix * viewMatrix;
 		float time= (float)glfwGetTime();
-		birdBox.render(vp, birdBoxModelMatrix, lightSpaceMatrix, shadowMap.texture, mirror.mirrors[0].textureID, time);
+		corridors.render(vp, birdBoxModelMatrix, lightSpaceMatrix, shadowMap.texture, mirror.mirrors[0].textureID, time);
 		spion.render(vp, spionModelMatrix, lightSpaceMatrix, shadowMap.texture, time);
 		cowboy_pigeon.render(vp, cowboy_pigonModelMatrix, lightSpaceMatrix, shadowMap.texture, time);
 
@@ -1365,7 +1503,7 @@ int main(void)
 	mirror.cleanup();
 	spion.cleanup();
 	cowboy_pigeon.cleanup();
-	birdBox.cleanup();
+	corridors.cleanup();
 
 	// Close OpenGL window and terminate GLFW
 	glfwTerminate();
@@ -1385,32 +1523,23 @@ static void key_callback(GLFWwindow *window, int key, int scancode, int action, 
 
 	}
 
-	if (key == GLFW_KEY_UP && (action == GLFW_REPEAT || action == GLFW_PRESS))
-	{
-		viewPolar -= 0.1f;
-		eye_center.y = viewDistance * cos(viewPolar);
-	}
+	if (key == GLFW_KEY_UP &&
+	(action == GLFW_REPEAT || action == GLFW_PRESS))
+		viewPolar = glm::clamp(viewPolar - 1.0f, -80.0f, 80.0f);
 
-	if (key == GLFW_KEY_DOWN && (action == GLFW_REPEAT || action == GLFW_PRESS))
-	{
-		viewPolar += 0.1f;
-		eye_center.y = viewDistance * cos(viewPolar);
-	}
+	if (key == GLFW_KEY_DOWN &&
+		(action == GLFW_REPEAT || action == GLFW_PRESS))
+		viewPolar = glm::clamp(viewPolar + 1.0f, -80.0f, 80.0f);
 
-	if (key == GLFW_KEY_LEFT && (action == GLFW_REPEAT || action == GLFW_PRESS))
-	{
-		viewAzimuth -= 0.1f;
-		eye_center.x = viewDistance * cos(viewAzimuth);
-		eye_center.z = viewDistance * sin(viewAzimuth);
-	}
+	if (key == GLFW_KEY_LEFT &&
+		(action == GLFW_REPEAT || action == GLFW_PRESS))
+		viewAzimuth -= 1.0f;
 
-	if (key == GLFW_KEY_RIGHT && (action == GLFW_REPEAT || action == GLFW_PRESS))
-	{
-		viewAzimuth += 0.1f;
-		std::cout << "Azimuthal azimuth changed "<< viewAzimuth << std::endl;
-		eye_center.x = viewDistance * cos(viewAzimuth);
-		eye_center.z = viewDistance * sin(viewAzimuth);
-	}
+	if (key == GLFW_KEY_RIGHT &&
+		(action == GLFW_REPEAT || action == GLFW_PRESS))
+		viewAzimuth += 1.0f;
+
+	updateCameraPos();
 
 	if (key == GLFW_KEY_W && (action == GLFW_REPEAT || action == GLFW_PRESS))
 	{
@@ -1435,11 +1564,11 @@ static void key_callback(GLFWwindow *window, int key, int scancode, int action, 
 		lightIntensity.y /= 1.5f;
 		lightIntensity.z /= 1.5f;
 	}
-
+/*
 	eye_center.x = glm::clamp(eye_center.x, -260.0f, 260.0f);
 	eye_center.y = glm::clamp(eye_center.y, 10.0f, 500.0f);   // Keep above floor, below ceiling
 	eye_center.z = glm::clamp(eye_center.z, -260.0f, 260.0f);
-
+*/
 	if (key == GLFW_KEY_SPACE && (action == GLFW_REPEAT || action == GLFW_PRESS)){
 		saveDepth = true;
 		updateMirror=false;
@@ -1465,6 +1594,7 @@ static void cursor_callback(GLFWwindow *window, double xpos, double ypos) {
 	const float scale = 250.0f;
 	lightPosition.x = x * scale;
 	lightPosition.y = y * scale + 298.0f;
+//	updateMirror=true;
 
 	//std::cout << lightPosition.x << " " << lightPosition.y << " " << lightPosition.z << std::endl;
 }
