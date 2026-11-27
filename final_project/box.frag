@@ -30,10 +30,6 @@ void main()
     vec3 texColor = texture(textureSampler, uv).rgb;
     vec3 baseColor = color * texColor;
 
-    if(isMirror == 1) {
-        finalColor = texColor;
-        return;
-    }
 
     vec3 brdf = baseColor / PI;
     float theta = max(dot(N, L), 0.0);
@@ -74,10 +70,11 @@ void main()
         }
         shadow /=float(nb);
     }
-
     // Lambertian lighting with shadow
     vec3 v = brdf * theta * irradiance * shadow;
-    if(isMirror==1) v*=1.8;
+    if(isMirror == 1) {
+        v = texColor * 1.8; // Or use your ray-traced color output
+    }
     vec3 c = v / (vec3(1.0) + v);
 
     //gamma correction
