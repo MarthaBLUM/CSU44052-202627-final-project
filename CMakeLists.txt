@@ -20,6 +20,9 @@ include_directories(
 
 add_executable(final_project
         final_project/final_project.cpp
+        final_project/model.cpp
+        final_project/gltf_impl.cpp
+        final_project/ray_trace.cpp
         final_project/render/shader.cpp
 )
 target_link_libraries(final_project
