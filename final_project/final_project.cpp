@@ -45,6 +45,10 @@ const glm::vec3 wave700(205.0f, 0.0f, 0.0f);
 static glm::vec3 lightIntensity = 15.0f * (8.0f * wave500 + 15.6f * wave600 + 18.4f * wave700);
 static glm::vec3 lightPosition(0.0f, 500.0f, -600.0f);
 
+// Animation
+static bool playAnimation = true;
+static float playbackSpeed = 2.0f;
+
 // Shadow mapping
 static glm::vec3 lightUp(0, 0, 1);
 static int shadowMapWidth = 0;
@@ -329,10 +333,10 @@ struct Corridor {
 			glm::vec3(xLeft, floor, zMin),
 			glm::vec3(xLeft, floor, zMax),
 			glm::vec3(xRight, floor, zMax), FLOOR); //floor
-		addSection(glm::vec3(xRight, ceiling, zMin),
-			glm::vec3(xLeft, ceiling, zMin),
-			glm::vec3(xLeft, ceiling, zMax),
-			glm::vec3(xRight, ceiling, zMax), CEILING);//ceiling
+		addSection(glm::vec3(xLeft, ceiling, zMin),
+			glm::vec3(xRight, ceiling, zMin),
+			glm::vec3(xRight, ceiling, zMax),
+			glm::vec3(xLeft, ceiling, zMax), CEILING);//ceiling
 		addSection(glm::vec3(xLeft, floor, zMax),
 			glm::vec3(xLeft, floor, zMin),
 			glm::vec3(xLeft, ceiling, zMin),
@@ -389,8 +393,17 @@ struct Corridor {
 		);
 		addMirror(xLeft,xRight,zPos,zPos);
 	}
-	void initialize() {
-		addEndWall(300.0f);
+	void initialise() {
+		float xLeft = -278.0f, xRight = 278.0f;
+		float floor = FLOOR_Y, ceiling = CEILING_Y;
+		float zPos=300.0f;
+		addSection(
+			glm::vec3(xRight, floor, zPos),
+			glm::vec3(xLeft, floor, zPos),
+			glm::vec3(xLeft, ceiling, zPos),
+			glm::vec3(xRight, ceiling, zPos),
+			WALL
+		);
 		for (float z = 300.0f; z > -900.0f; z -= 300.0f) {
 			bool addMirror= z==300.0f ? true :  rand()%2!=0;
 			addCorridorSegment(z - 500.0f, z, addMirror);
@@ -725,7 +738,7 @@ int main(void)
 
 	// Initialise 3D models
 	Corridor corridors;
-	corridors.initialize();
+	corridors.initialise();
 
 	RayTracedMirror mirror;
 	mirror.mirrors = corridors.mirrors;
@@ -738,9 +751,9 @@ int main(void)
 
 	//Model pigeon
 	Model spion;
-	spion.initialize("spion", mirror.triangles);
+	spion.initialize("bot", mirror.triangles);
 	Model cowboy_pigeon;
-	cowboy_pigeon.initialize("cowboy_pigeon", mirror.triangles);
+	cowboy_pigeon.initialize("bot", mirror.triangles);
 	/*mirror.initialise();
 
 	for (size_t i = 0; i < mirror.mirrors.size(); ++i) {
@@ -779,6 +792,12 @@ int main(void)
 		float deltaTime = float(currentTime - lastTime);
 		lastTime = currentTime;
 
+		if (playAnimation) {
+			time += deltaTime * playbackSpeed;
+			//spion.update(time);
+			cowboy_pigeon.update(time);
+		}
+
 		//light view
 		glm::mat4 lightProjection = glm::perspective(glm::radians(depthFoV), (float)shadowMapWidth / shadowMapHeight, depthNear, depthFar);
 		glm::mat4 lightView = glm::lookAt(lightPosition, glm::vec3(0.0f, 0.0f, 0.0f), lightUp);
@@ -791,12 +810,11 @@ int main(void)
 		float spionPosY = -(spionMinY * spionScale);
 		glm::mat4 spionModelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(-70.0f, spionPosY, -280.0f));
 		spionModelMatrix = glm::rotate(spionModelMatrix, glm::radians(145.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-		spionModelMatrix = glm::rotate(spionModelMatrix, glm::radians(180.0f), glm::vec3(1.0f, 0.0f, 0.0f)); //fix pigeon being upside down
 		spionModelMatrix = scale(spionModelMatrix, glm::vec3(spionScale, spionScale, spionScale));
 
 
 
-		float cowboy_pigeonScale = 90.0f;
+		float cowboy_pigeonScale = 1.0f;
 		glm::mat4 cowboy_pigonModelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(85.0f, cowboy_pigeonCurrY, -350.0f));
 		cowboy_pigonModelMatrix = glm::rotate(cowboy_pigonModelMatrix, glm::radians(-35.0f), glm::vec3(0.0f, 1.0f, 0.0f));
 		cowboy_pigonModelMatrix = glm::rotate(cowboy_pigonModelMatrix, glm::radians(-15.0f), glm::vec3(1.0f, 0.0f, 0.0f));
@@ -823,9 +841,9 @@ int main(void)
 		viewMatrix = glm::lookAt(eye_center, lookat, up);
 
 		glm::mat4 vp = projectionMatrix * viewMatrix;
-		float time= (float)glfwGetTime();
-		corridors.render(vp, birdBoxModelMatrix, lightSpaceMatrix, shadowMap.texture, mirror.mirrors[0].textureID, time);
-		spion.render(vp, spionModelMatrix, lightSpaceMatrix, shadowMap.texture, time, lightPosition, lightIntensity);
+		float currTime= (float)glfwGetTime();
+		corridors.render(vp, birdBoxModelMatrix, lightSpaceMatrix, shadowMap.texture, mirror.mirrors[0].textureID, currTime);
+	//	spion.render(vp, spionModelMatrix, lightSpaceMatrix, shadowMap.texture, time, lightPosition, lightIntensity);
 		cowboy_pigeon.render(vp, cowboy_pigonModelMatrix, lightSpaceMatrix, shadowMap.texture, time,lightPosition, lightIntensity);
 
 		if (saveDepth) {

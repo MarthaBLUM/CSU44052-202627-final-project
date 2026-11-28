@@ -16,10 +16,14 @@
 #include <glm/glm.hpp>
 #include "ray_trace.h"
 #include <iomanip>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
+#include <glm/gtx/string_cast.hpp>
 
 struct Model {
     // Shader variable IDs
     GLuint mvpMatrixID;
+	GLuint jointMatricesID;
     GLuint modelMatrixID;
     GLuint lightPositionID;
     GLuint lightIntensityID;
@@ -28,6 +32,35 @@ struct Model {
     GLuint shadowMapID;
     GLuint programID;
     GLuint timeLocation;
+
+    struct SkinObject {
+        // Transforms the geometry into the space of the respective joint
+        std::vector<glm::mat4> inverseBindMatrices;
+
+        // Transforms the geometry following the movement of the joints
+        std::vector<glm::mat4> globalJointTransforms;
+
+        // Combined transforms
+        std::vector<glm::mat4> jointMatrices;
+    };
+    std::vector<SkinObject> skinObjects;
+
+    // Animation
+    struct SamplerObject {
+        std::vector<float> input;
+        std::vector<glm::vec4> output;
+        int interpolation;
+    };
+    struct ChannelObject {
+        int sampler;
+        std::string targetPath;
+        int targetNode;
+    };
+    struct AnimationObject {
+        std::vector<SamplerObject> samplers;	// Animation data
+    };
+    std::vector<AnimationObject> animationObjects;
+
 
     tinygltf::Model model;
 
@@ -63,5 +96,18 @@ struct Model {
         const glm::vec3& lightPosition, const glm::vec3& lightIntensity);
     float getModelMinY();
     void cleanup(){glDeleteProgram(programID);}
+
+    //animation & skinning
+    void update(float time);
+    void updateSkinning(const std::vector<glm::mat4> &nodeTransforms);
+    void updateAnimation(const tinygltf::Model &model,
+        const tinygltf::Animation &anim,
+        const AnimationObject &animationObject, float time,
+        std::vector<glm::mat4> &nodeTransforms) ;
+    std::vector<AnimationObject> prepareAnimation(const tinygltf::Model &model) ;
+    int findKeyframeIndex(const std::vector<float>& times, float animationTime);
+    std::vector<SkinObject> prepareSkinning(const tinygltf::Model &model);
+
+
 };
 
