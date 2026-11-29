@@ -11,7 +11,7 @@ layout(location = 4) in vec4 vertexWeight;
 uniform mat4 MVP;
 uniform mat4 lightSpaceMatrix;
 uniform mat4 Model;
-uniform mat4 jointMatrix[100];
+uniform mat4 jointMatrix[200];
 
 // Output data, to be interpolated for each fragment
 out vec2 uv;

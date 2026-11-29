@@ -47,13 +47,13 @@ void main()
 	float currDepth = projCoords.z;
 	// depth currently sotred in the coords (x,y) in shadowMap
 	float shadowMapDepth = texture(shadowMap, projCoords.xy).r;
-	float shadow=0.0;
+	float shadow=1.0;
 	// Check if its inside the light's view (coords not in range 0;1)
 	// if not it should be fully lit -> shadow = 1
-	if (projCoords.x >= 0.0 && projCoords.x <= 1.0 && projCoords.y >= 0.0 && projCoords.y <= 1.0 && projCoords.z <= 1.0) {
+	if (projCoords.x >= 0.0 && projCoords.x <= 1.0 && projCoords.y >= 0.0 && projCoords.y <= 1.0 && projCoords.z <= 1.0 && projCoords.z >= 0.0) {
 		float bias =  1e-3;
 		shadow=0.0;
-		float lightRadius= 10.0;
+		float lightRadius= 1.0;
 		vec2 texelSize = vec2(lightRadius) / textureSize(shadowMap, 0) ;
 
 		int nb=0;
@@ -74,6 +74,5 @@ void main()
 	//gamma correction
 	float gamma = 2.2;
 	finalColor = pow(c, vec3(1.0/gamma));
-
 	//finalColor = texture(textureSampler, uv).rgb;
 }

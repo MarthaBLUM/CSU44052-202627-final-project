@@ -43,6 +43,7 @@ glm::vec3 Model::getPosition(const tinygltf::Model& model, const tinygltf::Acces
 		// ---------------------------------------
 		// TODO: your code here
 		// ---------------------------------------
+
 		const tinygltf::Node& node = model.nodes[nodeIndex];
 		localTransforms[nodeIndex] = getNodeTransform(node);
 		if (node.children.size()>0) {
@@ -120,7 +121,7 @@ glm::vec3 Model::getPosition(const tinygltf::Model& model, const tinygltf::Acces
 
 			for (size_t j=0; j<skin.joints.size() ; j++) {
 				int nodeIndex=skin.joints[j];
-				skinObject.jointMatrices[j] = globalTransforms[nodeIndex] * skinObject.inverseBindMatrices[nodeIndex];
+				skinObject.jointMatrices[j] = globalTransforms[nodeIndex] * skinObject.inverseBindMatrices[j];
 			}
 
 			// ----------------------------------------------
@@ -470,7 +471,11 @@ void Model::bindMesh(std::vector<PrimitiveObject> &primitiveObjects,
 				if (attrib.first.compare("WEIGHTS_0") == 0) vaa = 4;
 				if (vaa > -1) {
 					glEnableVertexAttribArray(vaa);
-					glVertexAttribPointer(vaa, size, accessor.componentType,
+					if (vaa==3)
+						glVertexAttribIPointer(vaa, size, accessor.componentType,
+											byteStride, BUFFER_OFFSET(accessor.byteOffset));
+					else
+						glVertexAttribPointer(vaa, size, accessor.componentType,
 										accessor.normalized ? GL_TRUE : GL_FALSE,
 										byteStride, BUFFER_OFFSET(accessor.byteOffset));
 				} else {

@@ -50,7 +50,7 @@ static bool playAnimation = true;
 static float playbackSpeed = 2.0f;
 
 // Shadow mapping
-static glm::vec3 lightUp(0, 0, 1);
+static glm::vec3 lightUp(0, 1, 0);
 static int shadowMapWidth = 0;
 static int shadowMapHeight = 0;
 
@@ -572,6 +572,7 @@ struct ShadowMap {
 	GLuint shadowModelID;
 	GLuint shadowProgramID;
 	GLuint shadowLightSpaceID;
+	GLuint shadowJointMatrixID;
 
 	int width;
 	int height;
@@ -605,20 +606,20 @@ struct ShadowMap {
 		);
 
 		shadowModelID = glGetUniformLocation(shadowProgramID, "Model");
-		shadowLightSpaceID =
-			glGetUniformLocation(shadowProgramID, "lightSpaceMatrix");
+		shadowLightSpaceID = glGetUniformLocation(shadowProgramID, "lightSpaceMatrix");
+		shadowJointMatrixID = glGetUniformLocation(shadowProgramID, "jointMatrix");
 	}
 
-	void initialize(const glm::mat4& lightSpaceMatrix) {
+	void initialize() {
 		glViewport(0, 0, width, height);
 		glBindFramebuffer(GL_FRAMEBUFFER, fbo);
 		glClear( GL_DEPTH_BUFFER_BIT);
-
 		glUseProgram(shadowProgramID);
-		glUniformMatrix4fv(shadowLightSpaceID, 1, GL_FALSE, &lightSpaceMatrix[0][0]);
 	}
 
-	void renderShadow(GLuint vao, GLuint vertexBuffer, GLuint indexBuffer, GLuint indexCount,const glm::mat4& modelMatrix) {
+	void renderShadow(GLuint vao, GLuint vertexBuffer, GLuint indexBuffer, GLuint indexCount,const glm::mat4& modelMatrix, const glm::mat4& lightSpaceMatrix) {
+		glUseProgram(shadowProgramID);
+		glUniformMatrix4fv(shadowLightSpaceID, 1, GL_FALSE, &lightSpaceMatrix[0][0]);
 		glUniformMatrix4fv(shadowModelID, 1, GL_FALSE, &modelMatrix[0][0]);
 
 		glBindVertexArray(vao);
@@ -633,8 +634,17 @@ struct ShadowMap {
 		glBindVertexArray(0);
 		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
 	}
-	void renderModelShadow( const glm::mat4& modelMatrix, const Model model) {
-		glUniformMatrix4fv(shadowModelID, 1, GL_FALSE, &modelMatrix[0][0]);
+	void renderModelShadow( const glm::mat4& modelMatrix, const Model& model, const glm::mat4& lightSpaceMatrix) {
+		glUseProgram(shadowProgramID);
+		glUniformMatrix4fv(shadowLightSpaceID, 1, GL_FALSE, &lightSpaceMatrix[0][0]);
+		glUniformMatrix4fv(shadowModelID, 1, GL_FALSE, glm::value_ptr(modelMatrix));
+
+		glm::mat4 identity{1.0f};
+		if (!model.skinObjects.empty() && !model.skinObjects[0].jointMatrices.empty()) {
+			const auto& joints = model.skinObjects[0].jointMatrices;
+			int numJoints = std::min((int)joints.size(), 200);
+			glUniformMatrix4fv(shadowJointMatrixID, numJoints, GL_FALSE, glm::value_ptr(joints[0]));
+		}else glUniformMatrix4fv(shadowJointMatrixID, 1, GL_FALSE, glm::value_ptr(identity));
 		const tinygltf::Model &gltfModel = model.model;
 		const tinygltf::Scene& scene = gltfModel.scenes[gltfModel.defaultScene];
 		for (size_t i = 0; i < scene.nodes.size(); ++i) {
@@ -659,8 +669,26 @@ struct ShadowMap {
 
 			tinygltf::Primitive primitive = mesh.primitives[i];
 			tinygltf::Accessor indexAccessor = gltfModel.accessors[primitive.indices];
-			int posIndex =primitive.attributes["POSITION"];
-			tinygltf::Accessor posAccessor = gltfModel.accessors[posIndex];
+			tinygltf::Accessor posAccessor = gltfModel.accessors[primitive.attributes.at("POSITION")];
+
+			glEnableVertexAttribArray(0);
+			glBindBuffer(GL_ARRAY_BUFFER, vbos.at(posAccessor.bufferView));
+			glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, (void*)0);
+
+			if (primitive.attributes.find("JOINTS_0") != primitive.attributes.end()) {
+				glEnableVertexAttribArray(3);
+				tinygltf::Accessor jointAccessor = gltfModel.accessors[primitive.attributes.at("JOINTS_0")];
+				glBindBuffer(GL_ARRAY_BUFFER, vbos.at(jointAccessor.bufferView));
+				glVertexAttribIPointer(3, 4, jointAccessor.componentType, 0, BUFFER_OFFSET(jointAccessor.byteOffset));
+			}
+
+			// Enable WEIGHTS_0 (location = 4)
+			if (primitive.attributes.find("WEIGHTS_0") != primitive.attributes.end()) {
+				glEnableVertexAttribArray(4);
+				tinygltf::Accessor weightAccessor = gltfModel.accessors[primitive.attributes.at("WEIGHTS_0")];
+				glBindBuffer(GL_ARRAY_BUFFER, vbos.at(weightAccessor.bufferView));
+				glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, 0, BUFFER_OFFSET(weightAccessor.byteOffset));
+			}
 
 			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, vbos.at(indexAccessor.bufferView));
 
@@ -751,7 +779,7 @@ int main(void)
 
 	//Model pigeon
 	Model spion;
-	spion.initialize("bot", mirror.triangles);
+//	spion.initialize("bot", mirror.triangles);
 	Model cowboy_pigeon;
 	cowboy_pigeon.initialize("bot", mirror.triangles);
 	/*mirror.initialise();
@@ -774,7 +802,7 @@ int main(void)
     updateCameraPos();
 
 	// for mock cowboy_pgieon animation
-	float cowboy_pigeonCurrY = 190.0f;
+	float cowboy_pigeonCurrY = cowboy_pigeon.getModelMinY();
 	bool incrY = false;
 	// Time and frame rate tracking
 	static double lastTime = glfwGetTime();
@@ -805,26 +833,26 @@ int main(void)
 
 		glm::mat4 birdBoxModelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, 0.0f));
 
-		float spionMinY = spion.getModelMinY();
+	/*	float spionMinY = spion.getModelMinY();
 		float spionScale = 0.8f;
 		float spionPosY = -(spionMinY * spionScale);
 		glm::mat4 spionModelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(-70.0f, spionPosY, -280.0f));
 		spionModelMatrix = glm::rotate(spionModelMatrix, glm::radians(145.0f), glm::vec3(0.0f, 1.0f, 0.0f));
 		spionModelMatrix = scale(spionModelMatrix, glm::vec3(spionScale, spionScale, spionScale));
 
-
+*/
 
 		float cowboy_pigeonScale = 1.0f;
-		glm::mat4 cowboy_pigonModelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(85.0f, cowboy_pigeonCurrY, -350.0f));
+		glm::mat4 cowboy_pigonModelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -cowboy_pigeonCurrY, -300.0f));
 		cowboy_pigonModelMatrix = glm::rotate(cowboy_pigonModelMatrix, glm::radians(-35.0f), glm::vec3(0.0f, 1.0f, 0.0f));
 		cowboy_pigonModelMatrix = glm::rotate(cowboy_pigonModelMatrix, glm::radians(-15.0f), glm::vec3(1.0f, 0.0f, 0.0f));
 		cowboy_pigonModelMatrix = scale(cowboy_pigonModelMatrix, glm::vec3(cowboy_pigeonScale, cowboy_pigeonScale, cowboy_pigeonScale));
 
-		shadowMap.initialize(lightSpaceMatrix);
 
-		shadowMap.renderShadow(corridors.vertexArrayID, corridors.vertexBufferID, corridors.indexBufferID, corridors.combined_indices.size(), birdBoxModelMatrix);
-		shadowMap.renderModelShadow(spionModelMatrix, spion);
-		shadowMap.renderModelShadow(cowboy_pigonModelMatrix, cowboy_pigeon);
+		shadowMap.initialize();
+		shadowMap.renderShadow(corridors.vertexArrayID, corridors.vertexBufferID, corridors.indexBufferID, corridors.combined_indices.size(), birdBoxModelMatrix, lightSpaceMatrix);
+	//	shadowMap.renderModelShadow(spionModelMatrix, spion);
+		shadowMap.renderModelShadow(cowboy_pigonModelMatrix, cowboy_pigeon,lightSpaceMatrix);
 
 	/*	if (updateMirror) {
 			mirror.updateLight(lightPosition, lightIntensity);
@@ -877,7 +905,7 @@ int main(void)
 	// Clean up
 	shadowMap.cleanup();
 	mirror.cleanup();
-	spion.cleanup();
+//	spion.cleanup();
 	cowboy_pigeon.cleanup();
 	corridors.cleanup();
 
