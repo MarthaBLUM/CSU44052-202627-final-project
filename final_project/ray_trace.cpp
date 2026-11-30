@@ -224,9 +224,9 @@ Vec RayTracedMirror::radiance(const Ray& r, int depth, unsigned short* Xi) {
     return e + f.mult(radiance(reflRay, depth, Xi)*Re + radiance(Ray(x,tdir), depth, Xi)*Tr);
 }
 
-void RayTracedMirror::updateLight(const glm::vec3& lightPosition, const glm::vec3& lightIntensity) {
+void RayTracedMirror::updateLight() {
     spheres[0].p = Vec(lightPosition.x,lightPosition.y,lightPosition.z);
-    double scale = 0.005;
+    double scale = 5;
     spheres[0].e = Vec(lightIntensity.x * scale,lightIntensity.y * scale,lightIntensity.z * scale);
 }
 

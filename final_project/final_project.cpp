@@ -42,8 +42,8 @@ static float zFar = 1500.0f;
 const glm::vec3 wave500(0.0f, 255.0f, 146.0f);
 const glm::vec3 wave600(255.0f, 190.0f, 0.0f);
 const glm::vec3 wave700(205.0f, 0.0f, 0.0f);
-static glm::vec3 lightIntensity = 15.0f * (8.0f * wave500 + 15.6f * wave600 + 18.4f * wave700);
-static glm::vec3 lightPosition(0.0f, 250.0f, -900.0f);
+glm::vec3 lightIntensity = 15.0f * (8.0f * wave500 + 15.6f * wave600 + 18.4f * wave700);
+glm::vec3 lightPosition(0.0f, 250.0f, -900.0f);
 
 // Animation
 static bool playAnimation = true;
@@ -145,6 +145,13 @@ static GLuint LoadTextureTileBox(const char *texture_file_path) {
 
 	return texture;
 }
+// walls are 500 width, 500 height
+// floors are 550 width, 500 height
+
+static const float FLOOR_Y= 0.0f;
+static const float CEILING_Y=500.0f;
+// FLOOR UV SCALE: 550/500 = 1.1f=> width should be x1.1 of height uv
+static const double FLOOR_UV_SCALE=1.1f;
 
 struct Corridor {
 
@@ -191,8 +198,9 @@ struct Corridor {
 	GLuint timeLocationID;
 	GLuint isMirrorID;
 
-	const float FLOOR_Y= 0.0f;
-	const float CEILING_Y=500.0f;
+	const double CORRIDOR_WIDTH= 550.0f;
+	const double WALL_WIDTH= 500.0f;
+
 
 	void extendCorridor(float zMin, float zMax) {
 		bool addMirror = (rand() % 2 != 0);
@@ -274,12 +282,12 @@ struct Corridor {
 		vertex_buffer_data.insert(vertex_buffer_data.end(), quadVertices.begin(), quadVertices.end());
 
 		std::vector<GLfloat> quadUV = {0.0f, 0.0f,  1.0f, 0.0f,  1.0f, 1.0f,  0.0f, 1.0f};
-		uv_buffer_data.insert(uv_buffer_data.end(), quadUV.begin(), quadUV.end());
 
 		for (size_t i = 0; i < 4; ++i) {
 			color_buffer_data.push_back(1.0f);
 			color_buffer_data.push_back(1.0f);
 			color_buffer_data.push_back(1.0f);
+			if (type==FLOOR) quadUV[i*2]*=FLOOR_UV_SCALE;
 		}
 
 		if (type == FLOOR) {
@@ -292,36 +300,32 @@ struct Corridor {
 			wall_indices.push_back(baseIndex);wall_indices.push_back(baseIndex + 1);wall_indices.push_back(baseIndex + 2);
 			wall_indices.push_back(baseIndex);wall_indices.push_back(baseIndex + 2);wall_indices.push_back(baseIndex + 3);
 		}
+		uv_buffer_data.insert(uv_buffer_data.end(), quadUV.begin(), quadUV.end());
+
 	}
 
 
 	void addCorridorSegment(float zMin, float zMax, bool hasMirror) {
 		unsigned int baseIndex = vertex_buffer_data.size() / 3;
-		float xLeft=-278.0f;
-		float xRight = 278.0f;
-		float floor=FLOOR_Y;
-		float ceiling= CEILING_Y;
-		addSection(glm::vec3(xRight, floor, zMin),
-			glm::vec3(xLeft, floor, zMin),
-			glm::vec3(xLeft, floor, zMax),
-			glm::vec3(xRight, floor, zMax), FLOOR); //floor
-		addSection(glm::vec3(xLeft, ceiling, zMin),
-			glm::vec3(xRight, ceiling, zMin),
-			glm::vec3(xRight, ceiling, zMax),
-			glm::vec3(xLeft, ceiling, zMax), CEILING);//ceiling
-		addSection(glm::vec3(xLeft, floor, zMax),
-			glm::vec3(xLeft, floor, zMin),
-			glm::vec3(xLeft, ceiling, zMin),
-			glm::vec3(xLeft, ceiling, zMax), WALL);//left wall
-		addSection(glm::vec3(xRight, floor, zMin),
-			glm::vec3(xRight, floor, zMax),
-			glm::vec3(xRight, ceiling, zMax),
-			glm::vec3(xRight, ceiling, zMin), WALL);//right wall
+		float xLeft=-CORRIDOR_WIDTH/2.0f;
+		float xRight = CORRIDOR_WIDTH/2.0f;
+		addSection(glm::vec3(xRight, FLOOR_Y, zMin),
+			glm::vec3(xLeft, FLOOR_Y, zMin),
+			glm::vec3(xLeft, FLOOR_Y, zMax),
+			glm::vec3(xRight, FLOOR_Y, zMax), FLOOR); //floor
+		addSection(glm::vec3(xLeft, CEILING_Y, zMin),
+			glm::vec3(xRight, CEILING_Y, zMin),
+			glm::vec3(xRight, CEILING_Y, zMax),
+			glm::vec3(xLeft, CEILING_Y, zMax), CEILING);//ceiling
+		addSection(glm::vec3(xLeft, FLOOR_Y, zMax),
+			glm::vec3(xLeft, FLOOR_Y, zMin),
+			glm::vec3(xLeft, CEILING_Y, zMin),
+			glm::vec3(xLeft, CEILING_Y, zMax), WALL);//left wall
+		addSection(glm::vec3(xRight, FLOOR_Y, zMin),
+			glm::vec3(xRight, FLOOR_Y, zMax),
+			glm::vec3(xRight, CEILING_Y, zMax),
+			glm::vec3(xRight, CEILING_Y, zMin), WALL);//right wall
 
-	/*	addSection(xLeft,xRight,ceiling,ceiling,zMax,zMin, CEILING); //ceiling
-		addSection(xLeft,xLeft,floor,ceiling,zMax,zMin, WALL); //left wall
-		addSection(xRight,xRight,floor,ceiling,zMin,zMax, WALL); //right wall
-*/
 		if (hasMirror) addMirror(xLeft,xRight, zMin,zMax);
 	}
 
@@ -367,18 +371,18 @@ struct Corridor {
 	}
 	void initialise() {
 		float xLeft = -278.0f, xRight = 278.0f;
-		float floor = FLOOR_Y, ceiling = CEILING_Y;
 		float zPos=300.0f;
 		addSection(
-			glm::vec3(xRight, floor, zPos),
-			glm::vec3(xLeft, floor, zPos),
-			glm::vec3(xLeft, ceiling, zPos),
-			glm::vec3(xRight, ceiling, zPos),
+			glm::vec3(xRight, FLOOR_Y, zPos),
+			glm::vec3(xLeft, FLOOR_Y, zPos),
+			glm::vec3(xLeft, CEILING_Y, zPos),
+			glm::vec3(xRight, CEILING_Y, zPos),
 			WALL
 		);
-		for (float z = 300.0f; z > -900.0f; z -= 300.0f) {
-			bool addMirror= z==300.0f ? true :  rand()%2!=0;
-			addCorridorSegment(z - 500.0f, z, addMirror);
+		for (float z = 500.0f; z > -1000.0f; z -= WALL_WIDTH) {
+			//bool addMirror= z==300.0f ? true :  rand()%2!=0;
+			bool addMirror=false;
+			addCorridorSegment(z - WALL_WIDTH, z, addMirror);
 		}
 		addEndWall(-900.0f);
 		combined_indices.insert(combined_indices.end(), floor_indices.begin(), floor_indices.end());
@@ -434,9 +438,9 @@ struct Corridor {
 			std::cerr << "Failed to load shaders." << std::endl;
 		}
 		// load textures
-		wallTextureID = LoadTextureTileBox("../final_project/wall.jpeg");
-		floorTextureID = LoadTextureTileBox("../final_project/floor.jpg");
-		ceilingTextureID = LoadTextureTileBox("../final_project/ceiling.jpg");
+		wallTextureID = LoadTextureTileBox("../final_project/wall.png");
+		floorTextureID = LoadTextureTileBox("../final_project/floor.png");
+		ceilingTextureID = LoadTextureTileBox("../final_project/ceiling.png");
 
 		// Get a handle for our "MVP" uniform
 		mvpMatrixID = glGetUniformLocation(programID, "MVP");
@@ -743,7 +747,7 @@ int main(void)
 	RayTracedMirror mirror;
 	mirror.mirrors = corridors.mirrors;
 	mirror.triangles = corridors.getRayTracePlanes();
-	mirror.spheres.push_back(Sphere(10,Vec(lightPosition.x, lightPosition.y, lightPosition.z),Vec(),Vec(),DIFF));
+	mirror.addSphere(Sphere(10,Vec(lightPosition.x, lightPosition.y, lightPosition.z),Vec(),Vec(),DIFF));
 
 	corridors.mirrors = mirror.mirrors;
 	std::cout << "[DEBUG] Total mirrors initialized: " << mirror.mirrors.size() << std::endl;
@@ -751,7 +755,7 @@ int main(void)
 	//Monster model
 	Model monster;
 	monster.initialize("monster", mirror.triangles);
-	/*mirror.initialise();
+	mirror.initialise();
 
 	for (size_t i = 0; i < mirror.mirrors.size(); ++i) {
 		std::cout << "  - Mirror " << i
@@ -760,7 +764,7 @@ int main(void)
 				  << ", " << mirror.mirrors[i].center.y
 				  << ", " << mirror.mirrors[i].center.z << ")" << std::endl;
 	}
-*/
+
 	ShadowMap shadowMap(shadowMapWidth, shadowMapHeight);
 
 	// Camera setup
@@ -811,7 +815,7 @@ int main(void)
 		shadowMap.renderModelShadow(monsterModelMatrix, monster,lightSpaceMatrix);
 
 	/*	if (updateMirror) {
-			mirror.updateLight(lightPosition, lightIntensity);
+			mirror.updateLight();
 			mirror.updateReflection(eye_center);
 			updateMirror=false;
 		}

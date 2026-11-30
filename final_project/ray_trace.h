@@ -7,6 +7,9 @@
 #include "glad/gl.h"
 #include <glm/glm.hpp>
 
+extern glm::vec3 lightIntensity;
+extern glm::vec3 lightPosition;
+
 struct Vec {        // Usage: time ./smallpt 5000 && xv image.ppm
 		double x, y, z;                  // position, also color (r,g,b)
 		Vec(double x_=0, double y_=0, double z_=0){ x=x_; y=y_; z=z_; }
@@ -103,6 +106,7 @@ struct RayTracedMirror {
 	void setMirrors(std::vector<Mirror>& newMirrors) {mirrors=newMirrors;}
 	void setTriangles(std::vector<Triangle>& newTriangles){triangles=newTriangles;}
 	void setSpheres(std::vector<Sphere>& newSpherees){spheres=newSpherees;}
+	void addSphere(const Sphere& sphere){spheres.push_back(sphere);}
     bool intersect(const Ray& ray,double& t, int& id, int& type) ;
     Vec radiance(const Ray& r, int depth, unsigned short* Xi) ;
 
@@ -110,7 +114,7 @@ struct RayTracedMirror {
         for (Mirror& m: mirrors) m.initialise();
     }
 
-    void updateLight(const glm::vec3& lightPosition, const glm::vec3& lightIntensity) ;
+    void updateLight() ;
 
     void updateMirrorReflection(Mirror& mirror, const glm::vec3& eye_center) ;
 	void updateReflection(const glm::vec3& eye_center) {
