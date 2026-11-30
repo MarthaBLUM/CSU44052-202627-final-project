@@ -47,7 +47,7 @@ static glm::vec3 lightPosition(0.0f, 500.0f, -600.0f);
 
 // Animation
 static bool playAnimation = true;
-static float playbackSpeed = 2.0f;
+static float playbackSpeed = 1.5f;
 
 // Shadow mapping
 static glm::vec3 lightUp(0, 1, 0);
@@ -776,12 +776,9 @@ int main(void)
 	corridors.mirrors = mirror.mirrors;
 	std::cout << "[DEBUG] Total mirrors initialized: " << mirror.mirrors.size() << std::endl;
 
-
-	//Model pigeon
-	Model spion;
-//	spion.initialize("bot", mirror.triangles);
-	Model cowboy_pigeon;
-	cowboy_pigeon.initialize("bot", mirror.triangles);
+	//Monster model
+	Model monster;
+	monster.initialize("monster", mirror.triangles);
 	/*mirror.initialise();
 
 	for (size_t i = 0; i < mirror.mirrors.size(); ++i) {
@@ -801,9 +798,6 @@ int main(void)
 	// Set eye location
     updateCameraPos();
 
-	// for mock cowboy_pgieon animation
-	float cowboy_pigeonCurrY = cowboy_pigeon.getModelMinY();
-	bool incrY = false;
 	// Time and frame rate tracking
 	static double lastTime = glfwGetTime();
 	float time = 0.0f;			// Animation time
@@ -822,8 +816,7 @@ int main(void)
 
 		if (playAnimation) {
 			time += deltaTime * playbackSpeed;
-			//spion.update(time);
-			cowboy_pigeon.update(time);
+			monster.update(time);
 		}
 
 		//light view
@@ -831,28 +824,19 @@ int main(void)
 		glm::mat4 lightView = glm::lookAt(lightPosition, glm::vec3(0.0f, 0.0f, 0.0f), lightUp);
 		glm::mat4 lightSpaceMatrix = lightProjection * lightView;
 
-		glm::mat4 birdBoxModelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, 0.0f));
+		glm::mat4 corridorModelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, 0.0f));
 
-	/*	float spionMinY = spion.getModelMinY();
-		float spionScale = 0.8f;
-		float spionPosY = -(spionMinY * spionScale);
-		glm::mat4 spionModelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(-70.0f, spionPosY, -280.0f));
-		spionModelMatrix = glm::rotate(spionModelMatrix, glm::radians(145.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-		spionModelMatrix = scale(spionModelMatrix, glm::vec3(spionScale, spionScale, spionScale));
-
-*/
-
-		float cowboy_pigeonScale = 1.0f;
-		glm::mat4 cowboy_pigonModelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -cowboy_pigeonCurrY, -300.0f));
-		cowboy_pigonModelMatrix = glm::rotate(cowboy_pigonModelMatrix, glm::radians(-35.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-		cowboy_pigonModelMatrix = glm::rotate(cowboy_pigonModelMatrix, glm::radians(-15.0f), glm::vec3(1.0f, 0.0f, 0.0f));
-		cowboy_pigonModelMatrix = scale(cowboy_pigonModelMatrix, glm::vec3(cowboy_pigeonScale, cowboy_pigeonScale, cowboy_pigeonScale));
+		float monsterScale = 20.0f;
+		float monsterPosY = monster.getModelMinY();
+		monsterPosY=- monsterPosY * monsterScale;
+		glm::mat4 monsterModelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, monsterPosY, -300.0f));
+		monsterModelMatrix = glm::rotate(monsterModelMatrix, glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+		monsterModelMatrix = scale(monsterModelMatrix, glm::vec3(monsterScale, monsterScale, monsterScale));
 
 
 		shadowMap.initialize();
-		shadowMap.renderShadow(corridors.vertexArrayID, corridors.vertexBufferID, corridors.indexBufferID, corridors.combined_indices.size(), birdBoxModelMatrix, lightSpaceMatrix);
-	//	shadowMap.renderModelShadow(spionModelMatrix, spion);
-		shadowMap.renderModelShadow(cowboy_pigonModelMatrix, cowboy_pigeon,lightSpaceMatrix);
+		shadowMap.renderShadow(corridors.vertexArrayID, corridors.vertexBufferID, corridors.indexBufferID, corridors.combined_indices.size(), corridorModelMatrix, lightSpaceMatrix);
+		shadowMap.renderModelShadow(monsterModelMatrix, monster,lightSpaceMatrix);
 
 	/*	if (updateMirror) {
 			mirror.updateLight(lightPosition, lightIntensity);
@@ -870,9 +854,9 @@ int main(void)
 
 		glm::mat4 vp = projectionMatrix * viewMatrix;
 		float currTime= (float)glfwGetTime();
-		corridors.render(vp, birdBoxModelMatrix, lightSpaceMatrix, shadowMap.texture, mirror.mirrors[0].textureID, currTime);
+		corridors.render(vp, corridorModelMatrix, lightSpaceMatrix, shadowMap.texture, mirror.mirrors[0].textureID, currTime);
 	//	spion.render(vp, spionModelMatrix, lightSpaceMatrix, shadowMap.texture, time, lightPosition, lightIntensity);
-		cowboy_pigeon.render(vp, cowboy_pigonModelMatrix, lightSpaceMatrix, shadowMap.texture, time,lightPosition, lightIntensity);
+		monster.render(vp, monsterModelMatrix, lightSpaceMatrix, shadowMap.texture, time,lightPosition, lightIntensity);
 
 		if (saveDepth) {
 			std::string filename = "depth_camera.png";
@@ -906,7 +890,7 @@ int main(void)
 	shadowMap.cleanup();
 	mirror.cleanup();
 //	spion.cleanup();
-	cowboy_pigeon.cleanup();
+	monster.cleanup();
 	corridors.cleanup();
 
 	// Close OpenGL window and terminate GLFW

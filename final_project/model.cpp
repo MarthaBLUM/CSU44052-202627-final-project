@@ -415,6 +415,15 @@ void Model::bindMesh(std::vector<PrimitiveObject> &primitiveObjects,
 				std::vector<Triangle>& rayTriangles,
 				const glm::mat4& modelMatrix) {
 
+	std::cout << "--- Model Texture Inspection ---" << std::endl;
+	std::cout << "Textures count: " << model.textures.size() << std::endl;
+	std::cout << "Images count: " << model.images.size() << std::endl;
+	std::cout << "Materials count: " << model.materials.size() << std::endl;
+	for (size_t i = 0; i < model.materials.size(); ++i) {
+		const auto& mat = model.materials[i];
+		int texIndex = mat.pbrMetallicRoughness.baseColorTexture.index;
+		std::cout << "Material " << i << " (" << mat.name << ") baseColor texture index: " << texIndex << std::endl;
+	}
 		std::map<int, GLuint> vbos;
 		for (size_t i = 0; i < model.bufferViews.size(); ++i) {
 			const tinygltf::BufferView &bufferView = model.bufferViews[i];
@@ -701,5 +710,5 @@ void Model::bindModelNodes(std::vector<PrimitiveObject> &primitiveObjects,
 				}
 			}
 		}
-		return (minY != std::numeric_limits<float>::max()) ? minY : 0.0f;
+		return minY>=0 ? 0.0f : (minY != std::numeric_limits<float>::max()) ? minY : 0.0f;
 	}
