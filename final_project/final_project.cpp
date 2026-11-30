@@ -243,16 +243,8 @@ struct Corridor {
 		glBufferData(GL_ELEMENT_ARRAY_BUFFER, mirror_indices.size() * sizeof(GLuint), mirror_indices.data(), GL_STATIC_DRAW);
 	}
 
-	void addMirror(float xLeft, float xRight, float zMin, float zMax) {
-		float wallX = (rand() % 2 == 0) ? (xLeft + 2.0f) : (xRight - 2.0f);
+	void addMirror(std::vector<GLfloat> mirrorVertices) {
 		unsigned int mirrorBaseIndex = mirror_vertex_buffer_data.size() / 3;
-
-		std::vector<GLfloat> mirrorVertices = {
-			wallX, 100.0f, zMax - 50.0f,
-			wallX, 100.0f, zMin + 50.0f,
-			wallX, 450.0f, zMin + 50.0f,
-			wallX, 450.0f, zMax - 50.0f
-		};
 		mirror_vertex_buffer_data.insert(mirror_vertex_buffer_data.end(), mirrorVertices.begin(), mirrorVertices.end());
 
 		std::vector<GLfloat> mirrorUVs = { 0.0f, 0.0f,  1.0f, 0.0f,  1.0f, 1.0f,  0.0f, 1.0f };
@@ -262,11 +254,27 @@ struct Corridor {
 		mirror_indices.push_back(mirrorBaseIndex + 0);mirror_indices.push_back(mirrorBaseIndex + 2);mirror_indices.push_back(mirrorBaseIndex + 3);
 
 		mirrors.emplace_back(
-			Vec(wallX, 100.0f, zMax - 50.0f),
-			Vec(wallX, 100.0f, zMin + 50.0f),
-			Vec(wallX, 450.0f, zMin + 50.0f),
-			Vec(wallX, 450.0f, zMax - 50.0f)
+			Vec(mirrorVertices.at(0), mirrorVertices.at(1), mirrorVertices.at(2) ),
+			Vec(mirrorVertices.at(3), mirrorVertices.at(4), mirrorVertices.at(5) ),
+			Vec(mirrorVertices.at(6), mirrorVertices.at(7), mirrorVertices.at(8) ),
+			Vec(mirrorVertices.at(9), mirrorVertices.at(10), mirrorVertices.at(11) )
 		);
+	}
+	void addSideMirror(float xLeft, float xRight, float zMin, float zMax) {
+		if (zMin==zMax) {
+			zMin+=20.0f;zMax+=20.0f;
+		}else if (xLeft==xRight) {
+			float add = (xLeft<0) ? +2.0f : -2.0f;
+			xLeft+=add; xRight +=add;
+		}
+
+		std::vector<GLfloat> mirrorVertices = {
+			xLeft, 100.0f, zMax,
+			xLeft, 100.0f, zMin,
+			xRight, 450.0f, zMin,
+			xRight, 450.0f, zMax
+		};
+		addMirror(mirrorVertices);
 	}
 	enum SectionType {WALL, CEILING, FLOOR, END_WALL};
 
@@ -287,7 +295,7 @@ struct Corridor {
 			color_buffer_data.push_back(1.0f);
 			color_buffer_data.push_back(1.0f);
 			color_buffer_data.push_back(1.0f);
-			if (type==FLOOR) quadUV[i*2]*=FLOOR_UV_SCALE;
+			if (type==FLOOR) quadUV[i*2]*=FLOOR_UV_SCALE; // resize texture so its not stretched/cut off
 		}
 
 		if (type == FLOOR) {
@@ -326,7 +334,10 @@ struct Corridor {
 			glm::vec3(xRight, CEILING_Y, zMax),
 			glm::vec3(xRight, CEILING_Y, zMin), WALL);//right wall
 
-		if (hasMirror) addMirror(xLeft,xRight, zMin,zMax);
+		if (hasMirror) {
+			float mirrorX = (rand()%2 == 0) ? xLeft : xRight; //assign at random which side its on
+			addSideMirror(mirrorX,mirrorX, zMin,zMax);
+		}
 	}
 
 	std::vector<Triangle> getRayTracePlanes() const {
@@ -367,7 +378,14 @@ struct Corridor {
 			glm::vec3(xLeft, ceiling, zPos),
 			WALL
 		);
-		addMirror(xLeft,xRight,zPos,zPos);
+		zPos+=2.0f;
+		std::vector<GLfloat> mirrorVertices = {
+			xLeft, 100.0f, zPos,
+			xRight, 100.0f, zPos,
+			xRight, 450.0f, zPos,
+			xLeft, 450.0f, zPos
+		};
+		addMirror(mirrorVertices);
 	}
 	void initialise() {
 		float xLeft = -278.0f, xRight = 278.0f;
@@ -380,8 +398,8 @@ struct Corridor {
 			WALL
 		);
 		for (float z = 500.0f; z > -1000.0f; z -= WALL_WIDTH) {
-			//bool addMirror= z==300.0f ? true :  rand()%2!=0;
-			bool addMirror=false;
+			bool addMirror= z==300.0f ? true :  rand()%2!=0;
+			//bool addMirror=false;
 			addCorridorSegment(z - WALL_WIDTH, z, addMirror);
 		}
 		addEndWall(-900.0f);

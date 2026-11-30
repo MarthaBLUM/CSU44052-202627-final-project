@@ -259,8 +259,6 @@ void RayTracedMirror::updateMirrorReflection(Mirror& mirror, const glm::vec3& ey
 
             Vec avgColour = accumColor *(1.0/samples);
             glm::vec3 finalColour = glm::vec3(pow(clamp(avgColour.x), 1/2.2), pow(clamp(avgColour.y), 1/2.2), pow(clamp(avgColour.z), 1/2.2));
-        //	glm::vec3 finalColour = glm::vec3(pow(clamp(accumColor.x), 1/2.2), pow(clamp(accumColor.y), 1/2.2), pow(clamp(accumColor.z), 1/2.2));
-
 
             float oldColour= mirror.pixelBuffer[idx];
             mirror.pixelBuffer[idx] = oldColour * 0.7f + finalColour.r * 0.3f;
