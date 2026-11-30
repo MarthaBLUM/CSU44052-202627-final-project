@@ -31,8 +31,8 @@ static void key_callback(GLFWwindow *window, int key, int scancode, int action, 
 static void cursor_callback(GLFWwindow *window, double xpos, double ypos);
 
 // OpenGL camera view parameters
-static glm::vec3 eye_center(0.0f, 400.0f, 200.0f);
-static glm::vec3 lookat(0.0f, 150.0f, 0.0f);
+static glm::vec3 eye_center(0.0f, 300.0f, 200.0f);
+static glm::vec3 lookat(0.0f, 300.0f, 0.0f);
 static glm::vec3 up(0.0f, 1.0f, 0.0f);
 static float FoV = 45.0f;
 static float zNear = 1.0f;
@@ -43,7 +43,7 @@ const glm::vec3 wave500(0.0f, 255.0f, 146.0f);
 const glm::vec3 wave600(255.0f, 190.0f, 0.0f);
 const glm::vec3 wave700(205.0f, 0.0f, 0.0f);
 static glm::vec3 lightIntensity = 15.0f * (8.0f * wave500 + 15.6f * wave600 + 18.4f * wave700);
-static glm::vec3 lightPosition(0.0f, 500.0f, -600.0f);
+static glm::vec3 lightPosition(0.0f, 250.0f, -900.0f);
 
 // Animation
 static bool playAnimation = true;
@@ -54,7 +54,7 @@ static glm::vec3 lightUp(0, 1, 0);
 static int shadowMapWidth = 0;
 static int shadowMapHeight = 0;
 
-static float depthFoV = 90.f;
+static float depthFoV = 120.f;
 static float depthNear = 20.f;
 static float depthFar = 1000.f;
 
@@ -192,7 +192,7 @@ struct Corridor {
 	GLuint isMirrorID;
 
 	const float FLOOR_Y= 0.0f;
-	const float CEILING_Y=550.0f;
+	const float CEILING_Y=500.0f;
 
 	void extendCorridor(float zMin, float zMax) {
 		bool addMirror = (rand() % 2 != 0);
@@ -294,41 +294,13 @@ struct Corridor {
 		}
 	}
 
-	void addSetion(float xLeft, float xRight, float floor, float ceiling, float zMin, float zMax, SectionType type) {
-		unsigned int baseIndex = vertex_buffer_data.size()/3;
-		std::vector<GLfloat> wallVertices = {
-			xLeft, floor, zMin,// Bottom-left
-			xLeft, floor, zMax, // Bottom-right
-			xRight,ceiling, zMax, // Top-right
-			xRight,ceiling, zMin,// Top-left
-		};
-		vertex_buffer_data.insert(vertex_buffer_data.end(), wallVertices.begin(), wallVertices.end());
-		std::vector<GLfloat> wallUV = {0.0f, 0.0f,  1.0f, 0.0f,  1.0f, 1.0f,  0.0f, 1.0f};
-		uv_buffer_data.insert(uv_buffer_data.end(), wallUV.begin(), wallUV.end());
-		if (type==WALL) {
-			wall_indices.push_back(baseIndex);wall_indices.push_back(baseIndex + 1);wall_indices.push_back(baseIndex + 2);
-			wall_indices.push_back(baseIndex);wall_indices.push_back(baseIndex + 2);wall_indices.push_back(baseIndex + 3);
-		}else if (type==FLOOR) {
-			floor_indices.push_back(baseIndex);floor_indices.push_back(baseIndex + 1);floor_indices.push_back(baseIndex + 2);
-			floor_indices.push_back(baseIndex);floor_indices.push_back(baseIndex + 2);floor_indices.push_back(baseIndex + 3);
-		}else if (type==CEILING) {
-			ceiling_indices.push_back(baseIndex);ceiling_indices.push_back(baseIndex + 1);ceiling_indices.push_back(baseIndex + 2);
-			ceiling_indices.push_back(baseIndex);ceiling_indices.push_back(baseIndex + 2);ceiling_indices.push_back(baseIndex + 3);
-		}
-		for (size_t i = 0; i < 4; ++i) {
-			color_buffer_data.push_back(1.0f);
-			color_buffer_data.push_back(1.0f);
-			color_buffer_data.push_back(1.0f);
-		}
-
-	}
 
 	void addCorridorSegment(float zMin, float zMax, bool hasMirror) {
 		unsigned int baseIndex = vertex_buffer_data.size() / 3;
 		float xLeft=-278.0f;
 		float xRight = 278.0f;
-		float floor=0.0f;
-		float ceiling= 548.8f;
+		float floor=FLOOR_Y;
+		float ceiling= CEILING_Y;
 		addSection(glm::vec3(xRight, floor, zMin),
 			glm::vec3(xLeft, floor, zMin),
 			glm::vec3(xLeft, floor, zMax),
@@ -821,7 +793,7 @@ int main(void)
 
 		//light view
 		glm::mat4 lightProjection = glm::perspective(glm::radians(depthFoV), (float)shadowMapWidth / shadowMapHeight, depthNear, depthFar);
-		glm::mat4 lightView = glm::lookAt(lightPosition, glm::vec3(0.0f, 0.0f, 0.0f), lightUp);
+		glm::mat4 lightView = glm::lookAt(lightPosition, glm::vec3(0.0f, 0.0f, -300.0f), lightUp);
 		glm::mat4 lightSpaceMatrix = lightProjection * lightView;
 
 		glm::mat4 corridorModelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, 0.0f));
