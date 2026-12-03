@@ -6,9 +6,15 @@
 
 #include "glad/gl.h"
 #include <glm/glm.hpp>
+#include <vector>
+#include <algorithm>
+#include <numeric>
+#include <limits>
+#include <cmath>
 
 extern glm::vec3 lightIntensity;
 extern glm::vec3 lightPosition;
+
 
 struct Vec {        // Usage: time ./smallpt 5000 && xv image.ppm
 		double x, y, z;                  // position, also color (r,g,b)
@@ -16,9 +22,11 @@ struct Vec {        // Usage: time ./smallpt 5000 && xv image.ppm
 		Vec operator+(const Vec &b) const { return Vec(x+b.x,y+b.y,z+b.z); }
 		Vec operator-(const Vec &b) const { return Vec(x-b.x,y-b.y,z-b.z); }
 		Vec operator*(double b) const { return Vec(x*b,y*b,z*b); }
+		Vec operator/(const Vec& b) const { return Vec(x/b.x,y/b.y,z/b.z); }
 		Vec mult(const Vec &b) const { return Vec(x*b.x,y*b.y,z*b.z); }
 		Vec& norm(){ return *this = *this * (1/sqrt(x*x+y*y+z*z)); } //divide by it's length
 		double dot(const Vec &b) const { return x*b.x+y*b.y+z*b.z; } // cross:
+		double length()const { return sqrt(x*x + y*y + z*z); }
 		Vec operator%(const Vec&b) const{return Vec(y*b.z-z*b.y,z*b.x-x*b.z,x*b.y-y*b.x);}
 	};
 
@@ -28,16 +36,34 @@ struct Vec {        // Usage: time ./smallpt 5000 && xv image.ppm
             : o(origin), d(direction) {}
     };
 
-    enum Refl_t {DIFF,SPEC,REFR};
- struct Triangle {
-	 Vec p0, p1, p2;
- 	Vec normal;
- 	Vec e, c;
- 	Refl_t refl;
+enum Refl_t {DIFF,SPEC,REFR};
 
- 	Triangle(Vec a, Vec b, Vec c_,Refl_t material,Vec emission,Vec colour)
-		 : p0(a), p1(b), p2(c_),
-		   e(emission), c(colour), refl(material) {
+struct Material {
+	Refl_t refl = DIFF;
+	Vec emission = Vec(0, 0, 0);
+	Vec colour = Vec(0.7, 0.7, 0.7);
+	int textureIndex = -1; // -1 means no texture
+
+	//------ Constructor -------//
+	Material(Refl_t r, Vec e, Vec c, int texIndex) :
+	refl(r), emission(e), colour(c), textureIndex(texIndex) {}
+};
+ struct Triangle {
+	Vec p0, p1, p2;
+ 	Vec normal;
+ 	Vec uv0, uv1, uv2;
+ 	Material material;
+
+ 	//------ Constructors -------//
+ 	Triangle(Vec a, Vec b, Vec c_, Vec t0, Vec t1, Vec t2, const Material& mat)
+		: p0(a), p1(b), p2(c_), uv0(t0), uv1(t1), uv2(t2), material(mat) {
+ 		Vec edge1 = p1 - p0;
+ 		Vec edge2 = p2 - p0;
+ 		normal = (edge1 % edge2).norm();
+ 	}
+ 	//untextured constructor
+ 	Triangle(Vec a, Vec b, Vec c_, const Material& mat)
+		: p0(a), p1(b), p2(c_), uv0(0,0), uv1(0,0), uv2(0,0), material(mat) {
  		Vec edge1 = p1 - p0;
  		Vec edge2 = p2 - p0;
  		normal = (edge1 % edge2).norm();
@@ -51,8 +77,8 @@ struct Vec {        // Usage: time ./smallpt 5000 && xv image.ppm
 	  * @return 0 if the ray and triangle don't intersect, or if the intersection point is outside of the triangle boundaries
 	  */
  	double intersect(const Ray& ray,double& outU,double& outV) const ;
+ 	Vec getUV(double u, double v) const;
  };
-
 
 struct Sphere {
     double rad;
@@ -65,6 +91,24 @@ struct Sphere {
 
     double intersect(const Ray& ray) const ;
 };
+struct BVHPrimitive {
+	int triangleIndex;
+	int type; // 1 = static triangle, 2 = model triangle
+};
+
+struct BVHNode {
+	Vec boundsMin;
+	Vec boundsMax;
+
+	int left=-1 ;
+	int right= -1;
+
+	uint start = 0;
+	uint count = 0;
+
+	bool isLeaf() const { return left == -1 && right == -1;}
+};
+
 bool intersect(const Ray& ray,double& t, int& id, int& type);
 double clamp(double x) ;
 int toInt(double x) ;
@@ -98,27 +142,54 @@ int toInt(double x) ;
     	void initialise() ;
     };
 
+struct CPUTexture {
+	int width;
+	int height;
+	std::vector<unsigned char> pixels;
+};
+
 struct RayTracedMirror {
     std::vector<Triangle> triangles;
+    std::vector<Triangle> modelTriangles;
     std::vector<Mirror> mirrors;
 	std::vector<Sphere> spheres;
+	std::vector<CPUTexture> textures;
+	// BVH data
+	std::vector<BVHPrimitive> bvhPrimitives;
+	std::vector<BVHNode> bvhNodes;
 
-	void setMirrors(std::vector<Mirror>& newMirrors) {mirrors=newMirrors;}
-	void setTriangles(std::vector<Triangle>& newTriangles){triangles=newTriangles;}
-	void setSpheres(std::vector<Sphere>& newSpherees){spheres=newSpherees;}
+	int buildBVHRecursive(int start, int end);
+	void buildBVH();
+	bool intersectBVH(const Ray& ray, double& closestT, int& hitID,int& hitType);
+
+	//------- Setters -------//
+	void setMirrors(const std::vector<Mirror>& newMirrors) {mirrors=newMirrors;}
+	void setTriangles(const std::vector<Triangle>& newTriangles){triangles=newTriangles;}
+	void setModelTriangles(const std::vector<Triangle>& newTriangles){modelTriangles=newTriangles;}
+	void setSpheres(const std::vector<Sphere>& newSpherees){spheres=newSpherees;}
+	void addMirror(const Mirror& mirror){mirrors.push_back(mirror);}
+	void addTriangle(const Triangle& triangle){triangles.push_back(triangle);}
+	void addModelTriangle(const Triangle& triangle){modelTriangles.push_back(triangle);}
 	void addSphere(const Sphere& sphere){spheres.push_back(sphere);}
+
     bool intersect(const Ray& ray,double& t, int& id, int& type) ;
     Vec radiance(const Ray& r, int depth, unsigned short* Xi) ;
 
     void initialise() {
+    	buildBVH();
         for (Mirror& m: mirrors) m.initialise();
     }
 
+	Vec sampleTexture(int textureIndex, const Vec& uv) const;
     void updateLight() ;
 
     void updateMirrorReflection(Mirror& mirror, const glm::vec3& eye_center) ;
+
 	void updateReflection(const glm::vec3& eye_center) {
+    std::cout << "Update Reflection started yay"<<std::endl;
+
 	    for (Mirror &m: mirrors) updateMirrorReflection(m, eye_center);
+		std::cout << "Update Reflection ended yay"<<std::endl;
     }
 
     void cleanup() {
@@ -126,3 +197,10 @@ struct RayTracedMirror {
 		 glDeleteTextures(1, &m.textureID);
     }
 };
+void addMeshToRayTracer(
+	const std::vector<float>& positions,
+	const std::vector<float>& uvs,
+	const std::vector<unsigned int>& indices,
+	int textureIndex,
+	Refl_t reflectionType,
+	std::vector<Triangle>& targetTriangles) ;

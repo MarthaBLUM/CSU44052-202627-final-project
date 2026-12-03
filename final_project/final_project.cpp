@@ -43,7 +43,7 @@ const glm::vec3 wave500(0.0f, 255.0f, 146.0f);
 const glm::vec3 wave600(255.0f, 190.0f, 0.0f);
 const glm::vec3 wave700(205.0f, 0.0f, 0.0f);
 glm::vec3 lightIntensity = 15.0f * (8.0f * wave500 + 15.6f * wave600 + 18.4f * wave700);
-glm::vec3 lightPosition(0.0f, 250.0f, -900.0f);
+glm::vec3 lightPosition(0.0f, 250.0f, -800.0f);
 
 // Animation
 static bool playAnimation = true;
@@ -119,7 +119,7 @@ void loadNormalBuffer(const GLfloat vertex_buffer[], int vertex_size, GLfloat no
 
 
 
-static GLuint LoadTextureTileBox(const char *texture_file_path) {
+static GLuint LoadTextureTileBox(const char *texture_file_path, RayTracedMirror& mirror) {
 	int w, h, channels;
 	uint8_t* img = stbi_load(texture_file_path, &w, &h, &channels, 3);
 	GLuint texture;
@@ -136,6 +136,11 @@ static GLuint LoadTextureTileBox(const char *texture_file_path) {
 
 	if (img) {
 		// load image into current OpenGL texture
+		CPUTexture cpuTex;
+		cpuTex.width = w;
+		cpuTex.height = h;
+		cpuTex.pixels.assign(img, img + (w * h * 3));
+		mirror.textures.push_back(cpuTex);
 		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, w, h, 0, GL_RGB, GL_UNSIGNED_BYTE, img);
 		glGenerateMipmap(GL_TEXTURE_2D);
 	} else {
@@ -201,6 +206,10 @@ struct Corridor {
 	const double CORRIDOR_WIDTH= 550.0f;
 	const double WALL_WIDTH= 500.0f;
 
+	Material wallMaterial{ DIFF, Vec(0,0,0), Vec(1, 1, 1), 0 };
+	Material floorMaterial{ DIFF, Vec(0,0,0), Vec(1, 1, 1), 1 };
+	Material ceilingMaterial{ DIFF, Vec(0,0,0), Vec(1, 1, 1), 2 };
+	Material mirrorMaterial{ SPEC, Vec(0,0,0), Vec(1, 1, 1), -1 };
 
 	void extendCorridor(float zMin, float zMax) {
 		bool addMirror = (rand() % 2 != 0);
@@ -343,28 +352,42 @@ struct Corridor {
 	std::vector<Triangle> getRayTracePlanes() const {
         std::vector<Triangle> triangles;
         for (int i = 0; i < vertex_buffer_data.size() / 12; i++) {
-            int offset = i * 12; // 4 vertices * 3 coordinates
-            Vec p1(vertex_buffer_data[offset], vertex_buffer_data[offset+1], vertex_buffer_data[offset+2]);
-            Vec p2(vertex_buffer_data[offset+3], vertex_buffer_data[offset+4], vertex_buffer_data[offset+5]);
-            Vec p3(vertex_buffer_data[offset+6], vertex_buffer_data[offset+7], vertex_buffer_data[offset+8]);
-            Vec p4(vertex_buffer_data[offset+9], vertex_buffer_data[offset+10], vertex_buffer_data[offset+11]);
-            Refl_t refl = DIFF;
-        	Vec colour = Vec(0.7, 0.7, 0.7);
+            int posOffset = i * 12; // 4 vertices * 3 coords (x,y,z)
+        	int uvOffset  = i * 8;  // 4 vertices * 2 coords (u, v)
+            Vec p1(vertex_buffer_data[posOffset],vertex_buffer_data[posOffset+1],vertex_buffer_data[posOffset+2]);
+            Vec p2(vertex_buffer_data[posOffset+3],vertex_buffer_data[posOffset+4],vertex_buffer_data[posOffset+5]);
+            Vec p3(vertex_buffer_data[posOffset+6],vertex_buffer_data[posOffset+7],vertex_buffer_data[posOffset+8]);
+            Vec p4(vertex_buffer_data[posOffset+9],vertex_buffer_data[posOffset+10],vertex_buffer_data[posOffset+11]);
 
-        	triangles.push_back(Triangle(p1, p2, p3, refl, Vec(), colour));
-            triangles.push_back(Triangle(p1, p3, p4, refl, Vec(), colour));
+        	Vec uv1(uv_buffer_data[uvOffset], uv_buffer_data[uvOffset + 1], 0.0);
+        	Vec uv2(uv_buffer_data[uvOffset + 2],uv_buffer_data[uvOffset + 3], 0.0);
+        	Vec uv3(uv_buffer_data[uvOffset + 4],uv_buffer_data[uvOffset + 5], 0.0);
+        	Vec uv4(uv_buffer_data[uvOffset + 6],uv_buffer_data[uvOffset + 7], 0.0);
+
+        	Material material = wallMaterial; // Default to Wall
+        	if (fabs(p1.y - FLOOR_Y) < 1.0 && fabs(p2.y - FLOOR_Y) < 1.0) {
+        		material = floorMaterial; // Floor texture
+        	} else if (fabs(p1.y - CEILING_Y) < 1.0 && fabs(p2.y - CEILING_Y) < 1.0) {
+        		material = ceilingMaterial; // Ceiling texture
+        	}
+        	triangles.push_back(Triangle(p1, p2, p3, uv1, uv2, uv3, material));
+        	triangles.push_back(Triangle(p1, p3, p4, uv1, uv3, uv4, material));
         }
 		for (int i = 0; i < mirror_vertex_buffer_data.size() / 12; i++) {
 			int offset = i * 12; // 4 vertices * 3 coordinates
+			int uvOffset  = i * 8;
 			Vec p1(mirror_vertex_buffer_data[offset], mirror_vertex_buffer_data[offset+1], mirror_vertex_buffer_data[offset+2]);
 			Vec p2(mirror_vertex_buffer_data[offset+3], mirror_vertex_buffer_data[offset+4], mirror_vertex_buffer_data[offset+5]);
 			Vec p3(mirror_vertex_buffer_data[offset+6], mirror_vertex_buffer_data[offset+7], mirror_vertex_buffer_data[offset+8]);
 			Vec p4(mirror_vertex_buffer_data[offset+9], mirror_vertex_buffer_data[offset+10], mirror_vertex_buffer_data[offset+11]);
-			Refl_t refl = SPEC;
-            Vec colour = Vec(1, 1, 1);
 
-			triangles.push_back(Triangle(p1, p2, p3, refl, Vec(), colour));
-			triangles.push_back(Triangle(p1, p3, p4, refl, Vec(), colour));
+			Vec uv1(mirror_uv_buffer_data[uvOffset],     mirror_uv_buffer_data[uvOffset + 1], 0.0);
+			Vec uv2(mirror_uv_buffer_data[uvOffset + 2], mirror_uv_buffer_data[uvOffset + 3], 0.0);
+			Vec uv3(mirror_uv_buffer_data[uvOffset + 4], mirror_uv_buffer_data[uvOffset + 5], 0.0);
+			Vec uv4(mirror_uv_buffer_data[uvOffset + 6], mirror_uv_buffer_data[uvOffset + 7], 0.0);
+
+			triangles.push_back(Triangle(p1, p2, p3, mirrorMaterial));
+			triangles.push_back(Triangle(p1, p3, p4, mirrorMaterial));
 		}
         return triangles;
     }
@@ -387,7 +410,7 @@ struct Corridor {
 		};
 		addMirror(mirrorVertices);
 	}
-	void initialise() {
+	void initialise(RayTracedMirror& mirror) {
 		float xLeft = -278.0f, xRight = 278.0f;
 		float zPos=300.0f;
 		addSection(
@@ -407,6 +430,9 @@ struct Corridor {
 		combined_indices.insert(combined_indices.end(), ceiling_indices.begin(), ceiling_indices.end());
 		combined_indices.insert(combined_indices.end(), wall_indices.begin(), wall_indices.end());
 		combined_indices.insert(combined_indices.end(), mirror_indices.begin(), mirror_indices.end());
+
+		mirror.setMirrors(mirrors);
+		mirror.setTriangles(getRayTracePlanes());
 
 		// Create a vertex array object
 		glGenVertexArrays(1, &vertexArrayID);
@@ -456,9 +482,13 @@ struct Corridor {
 			std::cerr << "Failed to load shaders." << std::endl;
 		}
 		// load textures
-		wallTextureID = LoadTextureTileBox("../final_project/wall.png");
-		floorTextureID = LoadTextureTileBox("../final_project/floor.png");
-		ceilingTextureID = LoadTextureTileBox("../final_project/ceiling.png");
+		wallTextureID = LoadTextureTileBox("../final_project/wall.png", mirror);
+		floorTextureID = LoadTextureTileBox("../final_project/floor.png", mirror);
+		ceilingTextureID = LoadTextureTileBox("../final_project/ceiling.png", mirror);
+
+		wallMaterial = { DIFF, Vec(0,0,0), Vec(1, 1, 1), (int)wallTextureID };
+		floorMaterial = { DIFF, Vec(0,0,0), Vec(1, 1, 1), (int)floorTextureID };
+		ceilingMaterial = { DIFF, Vec(0,0,0), Vec(1, 1, 1), (int)ceilingTextureID };
 
 		// Get a handle for our "MVP" uniform
 		mvpMatrixID = glGetUniformLocation(programID, "MVP");
@@ -524,9 +554,9 @@ struct Corridor {
 
 		//Draw the mirrors
 		glUniform1i(isMirrorID, 1);
+		glActiveTexture(GL_TEXTURE0);
+		glUniform1i(textureSamplerID, 0);
 		glDisable(GL_CULL_FACE);
-		glDisableVertexAttribArray(1);
-		glDisableVertexAttribArray(3);
 		glBindBuffer(GL_ARRAY_BUFFER, mirrorVertexBufferID);
 		glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, 0);
 		glBindBuffer(GL_ARRAY_BUFFER, mirrorUvBufferID);
@@ -534,6 +564,7 @@ struct Corridor {
 		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mirrorIndexBufferID);
 		// Loop through each generated mirror and draw its specific triangles with its unique texture
 		for (size_t i = 0; i < mirrors.size(); ++i) {
+			glActiveTexture(GL_TEXTURE0);
 			glBindTexture(GL_TEXTURE_2D, mirrors[i].textureID);
 			glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, (void*)(i * 6 * sizeof(GLuint)));
 		}
@@ -710,6 +741,43 @@ void updateCameraPos() {
 	eye_center.y = lookat.y + viewDistance * sin(polar);
 	eye_center.z = lookat.z + rCos * sin(azimuth);
 }
+void addMonsterProxyToMirror(RayTracedMirror& mirror, const glm::mat4& modelMatrix) {
+	// Low-poly local bounding box dimensions
+	glm::vec3 minBox(-15.0f, -2.0f, -15.0f);
+	glm::vec3 maxBox(15.0f, 75.0f, 15.0f);
+
+	// Transform the 8 corners of the box into world coordinates
+	glm::vec4 p0 = modelMatrix * glm::vec4(minBox.x, minBox.y, minBox.z, 1.0f);
+	glm::vec4 p1 = modelMatrix * glm::vec4(maxBox.x, minBox.y, minBox.z, 1.0f);
+	glm::vec4 p2 = modelMatrix * glm::vec4(maxBox.x, maxBox.y, minBox.z, 1.0f);
+	glm::vec4 p3 = modelMatrix * glm::vec4(minBox.x, maxBox.y, minBox.z, 1.0f);
+	glm::vec4 p4 = modelMatrix * glm::vec4(minBox.x, minBox.y, maxBox.z, 1.0f);
+	glm::vec4 p5 = modelMatrix * glm::vec4(maxBox.x, minBox.y, maxBox.z, 1.0f);
+	glm::vec4 p6 = modelMatrix * glm::vec4(maxBox.x, maxBox.y, maxBox.z, 1.0f);
+	glm::vec4 p7 = modelMatrix * glm::vec4(minBox.x, maxBox.y, maxBox.z, 1.0f);
+
+	Vec v0(p0.x, p0.y, p0.z), v1(p1.x, p1.y, p1.z), v2(p2.x, p2.y, p2.z), v3(p3.x, p3.y, p3.z);
+	Vec v4(p4.x, p4.y, p4.z), v5(p5.x, p5.y, p5.z), v6(p6.x, p6.y, p6.z), v7(p7.x, p7.y, p7.z);
+
+	// Diffuse material with a solid brown/skin color (no texture index needed)
+	Material proxyMat{ DIFF, Vec(0,0,0), Vec(0.6, 0.5, 0.4), -1 };
+
+	std::vector<Triangle> proxyTriangles;
+	auto addQuad = [&](Vec a, Vec b, Vec c, Vec d) {
+		proxyTriangles.push_back(Triangle(a, b, c, proxyMat));
+		proxyTriangles.push_back(Triangle(a, c, d, proxyMat));
+	};
+
+	// Construct the 6 faces (12 triangles total)
+	addQuad(v0, v1, v2, v3); // Front
+	addQuad(v5, v4, v7, v6); // Back
+	addQuad(v4, v0, v3, v7); // Left
+	addQuad(v1, v5, v6, v2); // Right
+	addQuad(v3, v2, v6, v7); // Top
+	addQuad(v4, v5, v1, v0); // Bottom
+
+	mirror.modelTriangles = proxyTriangles;
+}
 
 int main(void)
 {
@@ -759,21 +827,26 @@ int main(void)
 	glEnable(GL_CULL_FACE);
 
 	// Initialise 3D models
-	Corridor corridors;
-	corridors.initialise();
-
 	RayTracedMirror mirror;
-	mirror.mirrors = corridors.mirrors;
-	mirror.triangles = corridors.getRayTracePlanes();
 	mirror.addSphere(Sphere(10,Vec(lightPosition.x, lightPosition.y, lightPosition.z),Vec(),Vec(),DIFF));
+	Corridor corridors;
+	corridors.initialise(mirror);
 
-	corridors.mirrors = mirror.mirrors;
-	std::cout << "[DEBUG] Total mirrors initialized: " << mirror.mirrors.size() << std::endl;
+	std::cout << "[DEBUG1] Total triangles initialized: " << mirror.triangles.size() << std::endl;
 
 	//Monster model
 	Model monster;
-	monster.initialize("monster", mirror.triangles);
+
+	monster.initialize("monster");
+
+	mirror.setModelTriangles(mirror.triangles);
+
+	std::cout << "[DEBUG 2] Total triangles initialized: " << mirror.triangles.size() << std::endl;
 	mirror.initialise();
+	mirror.buildBVH();
+	std::cout << "[DEBUG 3] Total triangles after initialized: " << mirror.triangles.size() << std::endl;
+	corridors.mirrors = mirror.mirrors;
+	std::cout << "[DEBUG] Total mirrors initialized: " << mirror.mirrors.size() << std::endl;
 
 	for (size_t i = 0; i < mirror.mirrors.size(); ++i) {
 		std::cout << "  - Mirror " << i
@@ -808,11 +881,6 @@ int main(void)
 		float deltaTime = float(currentTime - lastTime);
 		lastTime = currentTime;
 
-		if (playAnimation) {
-			time += deltaTime * playbackSpeed;
-			monster.update(time);
-		}
-
 		//light view
 		glm::mat4 lightProjection = glm::perspective(glm::radians(depthFoV), (float)shadowMapWidth / shadowMapHeight, depthNear, depthFar);
 		glm::mat4 lightView = glm::lookAt(lightPosition, glm::vec3(0.0f, 0.0f, -300.0f), lightUp);
@@ -827,17 +895,25 @@ int main(void)
 		monsterModelMatrix = glm::rotate(monsterModelMatrix, glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
 		monsterModelMatrix = scale(monsterModelMatrix, glm::vec3(monsterScale, monsterScale, monsterScale));
 
+		if (playAnimation) {
+			time += deltaTime * playbackSpeed;
+			if (updateMirror) {
+				mirror.updateLight();
+
+				addMonsterProxyToMirror(mirror, monsterModelMatrix);
+				mirror.buildBVH();
+				mirror.updateReflection(eye_center);
+				updateMirror=false;
+			}
+			monster.update(time);
+		}
+
 
 		shadowMap.initialize();
 		shadowMap.renderShadow(corridors.vertexArrayID, corridors.vertexBufferID, corridors.indexBufferID, corridors.combined_indices.size(), corridorModelMatrix, lightSpaceMatrix);
 		shadowMap.renderModelShadow(monsterModelMatrix, monster,lightSpaceMatrix);
 
-	/*	if (updateMirror) {
-			mirror.updateLight();
-			mirror.updateReflection(eye_center);
-			updateMirror=false;
-		}
-*/
+
 		// camera view
 		glBindFramebuffer(GL_FRAMEBUFFER, 0);
 		//glViewport(0, 0, windowWidth, windowHeight);

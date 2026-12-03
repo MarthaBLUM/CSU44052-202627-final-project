@@ -74,19 +74,18 @@ struct Model {
 
     glm::vec3 getPosition(const tinygltf::Model& model, const tinygltf::Accessor& accessor, size_t index);
 
+    glm::vec2 getTexCoord(const tinygltf::Model& model, const tinygltf::Accessor& accessor, size_t index);
+
     bool loadModel(tinygltf::Model &model, const char *filename);
-    void initialize(const std::string& modelName, std::vector<Triangle>& rayTriangles, const glm::mat4& modelMatrix = glm::mat4(1.0f));
+    void initialize(const std::string& modelName);
     unsigned int getIndex(const tinygltf::Model& model, const tinygltf::Accessor& accessor, size_t index);
     void bindMesh(std::vector<PrimitiveObject> &primitiveObjects,
-                tinygltf::Model &model, tinygltf::Mesh &mesh,
-                std::vector<Triangle>& rayTriangles,
-                const glm::mat4& modelMatrix);
+                tinygltf::Model &model, tinygltf::Mesh &mesh);
 
     void bindModelNodes(std::vector<PrimitiveObject> &primitiveObjects,
-                        tinygltf::Model &model,tinygltf::Node &node,
-                        std::vector<Triangle>& rayTriangle, const glm::mat4& modelMatrix);
-    std::vector<PrimitiveObject> bindModel(tinygltf::Model &model,
-                        std::vector<Triangle>& rayTriangle, const glm::mat4& modelMatrix);
+                        tinygltf::Model &model,tinygltf::Node &node);
+    std::vector<PrimitiveObject> bindModel(tinygltf::Model &model);
+
     void drawMesh(const std::vector<PrimitiveObject> &primitiveObjects,
                 tinygltf::Model &model, tinygltf::Mesh &mesh);
     void drawModelNodes(const std::vector<PrimitiveObject>& primitiveObjects,
@@ -94,6 +93,10 @@ struct Model {
     void drawModel(const std::vector<PrimitiveObject>& primitiveObjects,tinygltf::Model &model) ;
     void render(glm::mat4 cameraMatrix, glm::mat4 modelMatrix, glm::mat4 lightSpaceMatrix, GLuint shadowMapTexture, float time,
         const glm::vec3& lightPosition, const glm::vec3& lightIntensity);
+    void calculateMinY(tinygltf::Model& model,
+        tinygltf::Node& node,
+        const glm::mat4& parentTransform,
+        float& minY);
     float getModelMinY();
     void cleanup(){glDeleteProgram(programID);}
 

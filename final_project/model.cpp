@@ -16,7 +16,18 @@ glm::vec3 Model::getPosition(const tinygltf::Model& model, const tinygltf::Acces
     return glm::vec3(position[0], position[1], position[2]);
 }
 
-	glm::mat4 getNodeTransform(const tinygltf::Node& node) {
+glm::vec2 Model::getTexCoord(const tinygltf::Model &model, const tinygltf::Accessor &accessor, size_t index) {
+	const tinygltf::BufferView& view = model.bufferViews[accessor.bufferView];
+	const tinygltf::Buffer& buffer = model.buffers[view.buffer];
+
+	const unsigned char* data = buffer.data.data()+ view.byteOffset+ accessor.byteOffset;
+	int stride = accessor.ByteStride(view);
+
+	const float* uv = reinterpret_cast<const float*>(data + index * stride);
+	return glm::vec2(uv[0], uv[1]);
+}
+
+glm::mat4 getNodeTransform(const tinygltf::Node& node) {
 		glm::mat4 transform(1.0f);
 
 		if (node.matrix.size() == 16) {
@@ -103,21 +114,27 @@ glm::vec3 Model::getPosition(const tinygltf::Model& model, const tinygltf::Acces
 			// ----------------------------------------------
 			// TODO: your code here to compute joint matrices
 			// ----------------------------------------------
-			int hipsJointIndex=-1; //roout index
-			for (int jointIndex: skin.joints) {
-				if (model.nodes[jointIndex].name=="Hips") {
-					hipsJointIndex=jointIndex;
-					break;
-				}
+			int skeletonRoot=skin.skeleton; //roout index
+
+			if (skeletonRoot < 0) {
+				std::cout << "No explicit skeleton root provided!" << std::endl;
 			}
-			if (hipsJointIndex==-1) hipsJointIndex=skin.joints[0];
+			else {
+				std::cout << "Skeleton root: "
+						  << skeletonRoot
+						  << " Name: "
+						  << model.nodes[skeletonRoot].name
+						  << std::endl;
+			}
+
+			if (skeletonRoot==-1) skeletonRoot=skin.joints[0];
 			size_t size = model.nodes.size(); //compute local first because global depends on it/parent
 			std::vector<glm::mat4> localNodeTransforms(size, glm::mat4(1.0f));
-			computeLocalNodeTransform(model,hipsJointIndex, localNodeTransforms);
+			computeLocalNodeTransform(model,skeletonRoot, localNodeTransforms);
 
 			const glm::mat4 parentTransform(1.0f);
 			std::vector<glm::mat4> globalTransforms(size, glm::mat4(1.0f));
-			computeGlobalNodeTransform(model,localNodeTransforms,hipsJointIndex,parentTransform,globalTransforms);
+			computeGlobalNodeTransform(model,localNodeTransforms,skeletonRoot,parentTransform,globalTransforms);
 
 			for (size_t j=0; j<skin.joints.size() ; j++) {
 				int nodeIndex=skin.joints[j];
@@ -283,7 +300,8 @@ glm::vec3 Model::getPosition(const tinygltf::Model& model, const tinygltf::Acces
 		// -------------------------------------------------
 		//loop through all skin objects
 		for (size_t i=0; i<model.skins.size();i ++) {
-			const tinygltf::Skin &skin = model.skins[0];
+			const tinygltf::Skin &skin = model.skins[i];
+
 			int hipsJointIndex=-1; //roout index
 			for (int jointIndex: skin.joints) {
 				if (model.nodes[jointIndex].name=="Hips") {
@@ -360,13 +378,12 @@ bool Model::loadModel(tinygltf::Model &model, const char *filename) {
 
     return res;
 }
-void Model::initialize(const std::string& modelName, std::vector<Triangle>& rayTriangles, const glm::mat4& modelMatrix ) {
-    // Modify your path if needed
+void Model::initialize(const std::string& modelName) {
     std::string path = "../final_project/model/" + modelName + "/"+modelName+".gltf";
     if (!loadModel(model, path.c_str())) { return; }
 
     // Prepare buffers for rendering
-    primitiveObjects = bindModel(model, rayTriangles, modelMatrix);
+    primitiveObjects = bindModel(model);
 
 	// Prepare joint matrices
 	skinObjects = prepareSkinning(model);
@@ -410,203 +427,177 @@ unsigned int Model::getIndex(const tinygltf::Model& model,const tinygltf::Access
 }
 
 
+Vec extractVec(glm::vec3 v){ return Vec(v.x, v.y, v.z);}
+
 void Model::bindMesh(std::vector<PrimitiveObject> &primitiveObjects,
-				tinygltf::Model &model, tinygltf::Mesh &mesh,
-				std::vector<Triangle>& rayTriangles,
-				const glm::mat4& modelMatrix) {
+				tinygltf::Model &model, tinygltf::Mesh &mesh) {
 
-	std::cout << "--- Model Texture Inspection ---" << std::endl;
-	std::cout << "Textures count: " << model.textures.size() << std::endl;
-	std::cout << "Images count: " << model.images.size() << std::endl;
-	std::cout << "Materials count: " << model.materials.size() << std::endl;
-	for (size_t i = 0; i < model.materials.size(); ++i) {
-		const auto& mat = model.materials[i];
-		int texIndex = mat.pbrMetallicRoughness.baseColorTexture.index;
-		std::cout << "Material " << i << " (" << mat.name << ") baseColor texture index: " << texIndex << std::endl;
-	}
-		std::map<int, GLuint> vbos;
-		for (size_t i = 0; i < model.bufferViews.size(); ++i) {
-			const tinygltf::BufferView &bufferView = model.bufferViews[i];
+	std::map<int, GLuint> vbos;
+	for (size_t i = 0; i < model.bufferViews.size(); ++i) {
+		const tinygltf::BufferView &bufferView = model.bufferViews[i];
 
-			int target = bufferView.target;
+		int target = bufferView.target;
 
-			if (bufferView.target == 0) {
-				continue;
-			}
-
-			const tinygltf::Buffer &buffer = model.buffers[bufferView.buffer];
-			GLuint vbo;
-			glGenBuffers(1, &vbo);
-			glBindBuffer(target, vbo);
-			glBufferData(target, bufferView.byteLength,
-						&buffer.data.at(0) + bufferView.byteOffset, GL_STATIC_DRAW);
-
-			vbos[i] = vbo;
+		if (bufferView.target == 0) {
+			continue;
 		}
 
-		// Each mesh can contain several primitives (or parts), each we need to
-		// bind to an OpenGL vertex array object
-		std::cout << "Mesh primitives: " << mesh.primitives.size() << std::endl;
-		for (size_t i = 0; i < mesh.primitives.size(); ++i) {
+		const tinygltf::Buffer &buffer = model.buffers[bufferView.buffer];
+		GLuint vbo;
+		glGenBuffers(1, &vbo);
+		glBindBuffer(target, vbo);
+		glBufferData(target, bufferView.byteLength,
+					&buffer.data.at(0) + bufferView.byteOffset, GL_STATIC_DRAW);
 
-			tinygltf::Primitive primitive = mesh.primitives[i];
-			tinygltf::Accessor indexAccessor = model.accessors[primitive.indices];
+		vbos[i] = vbo;
+	}
 
-			GLuint vao;
-			glGenVertexArrays(1, &vao);
-			glBindVertexArray(vao);
+	// Each mesh can contain several primitives (or parts), each we need to
+	// bind to an OpenGL vertex array object
+	std::cout << "Mesh primitives: " << mesh.primitives.size() << std::endl;
+	for (size_t i = 0; i < mesh.primitives.size(); ++i) {
 
-			for (auto &attrib : primitive.attributes) {
-				tinygltf::Accessor accessor = model.accessors[attrib.second];
-				int byteStride =
-					accessor.ByteStride(model.bufferViews[accessor.bufferView]);
-				glBindBuffer(GL_ARRAY_BUFFER, vbos[accessor.bufferView]);
+		tinygltf::Primitive primitive = mesh.primitives[i];
+		tinygltf::Accessor indexAccessor = model.accessors[primitive.indices];
 
-				int size = 1;
-				if (accessor.type != TINYGLTF_TYPE_SCALAR) {
-					size = accessor.type;
-				}
+		GLuint vao;
+		glGenVertexArrays(1, &vao);
+		glBindVertexArray(vao);
 
-				// TODO: Remember to set the vaa index according to
-				// the buffer in the vertex shader.
-				int vaa = -1;
-				std::cout << "Attrib: " << attrib.first << std::endl;
-				if (attrib.first.compare("POSITION") == 0) vaa = 0;
-				if (attrib.first.compare("TEXCOORD_0") == 0) vaa = 1;
-				//I added normal attribute to my models with blender app that computed them
-				// use it for shadows
-				if (attrib.first.compare("NORMAL") == 0) vaa = 2;
-				if (attrib.first.compare("JOINTS_0") == 0) vaa = 3;
-				if (attrib.first.compare("WEIGHTS_0") == 0) vaa = 4;
-				if (vaa > -1) {
-					glEnableVertexAttribArray(vaa);
-					if (vaa==3)
-						glVertexAttribIPointer(vaa, size, accessor.componentType,
-											byteStride, BUFFER_OFFSET(accessor.byteOffset));
-					else
-						glVertexAttribPointer(vaa, size, accessor.componentType,
-										accessor.normalized ? GL_TRUE : GL_FALSE,
+		for (auto &attrib : primitive.attributes) {
+			tinygltf::Accessor accessor = model.accessors[attrib.second];
+			int byteStride =
+				accessor.ByteStride(model.bufferViews[accessor.bufferView]);
+			glBindBuffer(GL_ARRAY_BUFFER, vbos[accessor.bufferView]);
+
+			int size = 1;
+			if (accessor.type != TINYGLTF_TYPE_SCALAR) {
+				size = accessor.type;
+			}
+
+			// TODO: Remember to set the vaa index according to
+			// the buffer in the vertex shader.
+			int vaa = -1;
+			std::cout << "Attrib: " << attrib.first << std::endl;
+			if (attrib.first.compare("POSITION") == 0) vaa = 0;
+			if (attrib.first.compare("TEXCOORD_0") == 0) vaa = 1;
+			//I added normal attribute to my models with blender app that computed them
+			// use it for shadows
+			if (attrib.first.compare("NORMAL") == 0) vaa = 2;
+			if (attrib.first.compare("JOINTS_0") == 0) vaa = 3;
+			if (attrib.first.compare("WEIGHTS_0") == 0) vaa = 4;
+			if (vaa > -1) {
+				glEnableVertexAttribArray(vaa);
+				if (vaa==3)
+					glVertexAttribIPointer(vaa, size, accessor.componentType,
 										byteStride, BUFFER_OFFSET(accessor.byteOffset));
-				} else {
-					std::cout << "vaa missing: " << attrib.first << std::endl;
-				}
-
+				else
+					glVertexAttribPointer(vaa, size, accessor.componentType,
+									accessor.normalized ? GL_TRUE : GL_FALSE,
+									byteStride, BUFFER_OFFSET(accessor.byteOffset));
+			} else {
+				std::cout << "vaa missing: " << attrib.first << std::endl;
 			}
 
-			// Texture mapping
-			GLuint texid=0;
-			if (model.textures.size() > 0) {
-				// FIXME: Use material's baseColor
-				int baseColourIndex =0;
-				if ((model.materials.size() > 0 ) && primitive.material>=0) { //primitve.material can be -1
-					tinygltf::Material &material = model.materials[primitive.material];
-					if (material.pbrMetallicRoughness.baseColorTexture.index >=0) // index can be -1 if not found
-						baseColourIndex= material.pbrMetallicRoughness.baseColorTexture.index;
-				}
-				tinygltf::Texture &tex = model.textures[baseColourIndex];
-
-				if (tex.source > -1) {
-					// Load image from file
-					tinygltf::Image &image = model.images[tex.source];
-
-					glGenTextures(1, &texid);
-					glBindTexture(GL_TEXTURE_2D, texid);
-
-					glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-					glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-					glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-					//glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-					glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-					glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-
-					std::cout << "Image components: " << image.component << std::endl;
-					GLenum format = GL_RGBA;
-					if (image.component == 1) {
-						format = GL_RED;
-					} else if (image.component == 2) {
-						format = GL_RG;
-					} else if (image.component == 3) {
-						format = GL_RGB;
-					} else {
-						// Unsupported format
-					}
-
-					GLenum type = GL_UNSIGNED_BYTE;
-					if (image.bits == 8) {
-						// As is GL_UNSIGNED_BYTE
-					} else if (image.bits == 16) {
-						type = GL_UNSIGNED_SHORT;
-					} else {
-						// Unsupported type
-					}
-
-					// Load image to OpenGL texture buffer
-					glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, image.width, image.height, 0, format, type, &image.image.at(0));
-
-					// Mipmapping
-					//glGenerateMipmap(GL_TEXTURE_2D);
-
-				}
-			}
-
-
-			// Record VAO for later use
-			PrimitiveObject primitiveObject;
-			primitiveObject.vao = vao;
-			primitiveObject.vbos = vbos;
-			primitiveObject.textureID = texid;
-			primitiveObjects.push_back(primitiveObject);
-
-			if (primitive.mode!= TINYGLTF_MODE_TRIANGLES) continue;
-			auto position = primitive.attributes.find("POSITION");
-			if (position == primitive.attributes.end())continue;
-			const tinygltf::Accessor accessor=model.accessors[position->second];
-			for (size_t j=0; j+2<indexAccessor.count; j+=3) {
-				unsigned int i0 = getIndex(model, indexAccessor, j);
-				unsigned int i1 = getIndex(model, indexAccessor, j + 1);
-				unsigned int i2 = getIndex(model, indexAccessor, j + 2);
-
-				// Read vertex positions
-				glm::vec3 p0 = getPosition(model, accessor, i0);
-				glm::vec3 p1 = getPosition(model, accessor, i1);
-				glm::vec3 p2 = getPosition(model, accessor, i2);
-
-				// Transform vertices into world coordinates
-				glm::vec4 wp0 = modelMatrix * glm::vec4(p0, 1.0f);
-				glm::vec4 wp1 = modelMatrix * glm::vec4(p1, 1.0f);
-				glm::vec4 wp2 = modelMatrix * glm::vec4(p2, 1.0f);
-
-				Vec a(wp0.x, wp0.y, wp0.z); Vec b(wp1.x, wp1.y, wp1.z); Vec c(wp2.x, wp2.y, wp2.z);
-
-				// Add triangle to ray tracing geometry
-				rayTriangles.emplace_back(a, b, c,DIFF,Vec(0, 0, 0),Vec(1, 1, 1));
-			}
-			glBindVertexArray(0);
 		}
+
+		// Texture mapping
+		GLuint texid=0;
+		int textureIndex=-1;
+		if (model.textures.size() > 0) {
+			// FIXME: Use material's baseColor
+			int baseColourIndex =0;
+			if ((model.materials.size() > 0 ) && primitive.material>=0) { //primitve.material can be -1
+				tinygltf::Material &material = model.materials[primitive.material];
+
+				int textureIndexGL = material.pbrMetallicRoughness.baseColorTexture.index;
+				if (textureIndexGL >=0) {
+					// index can be -1 if not found
+					baseColourIndex= textureIndexGL;
+				}
+			}
+			tinygltf::Texture &tex = model.textures[baseColourIndex];
+
+			if (tex.source > -1) {
+				// Load image from file
+				tinygltf::Image &image = model.images[tex.source];
+
+
+				glGenTextures(1, &texid);
+				glBindTexture(GL_TEXTURE_2D, texid);
+
+				glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+				glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+				glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+				//glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+				glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+				glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+				std::cout << "Image components: " << image.component << std::endl;
+				GLenum format = GL_RGBA;
+				if (image.component == 1) {
+					format = GL_RED;
+				} else if (image.component == 2) {
+					format = GL_RG;
+				} else if (image.component == 3) {
+					format = GL_RGB;
+				} else {
+					// Unsupported format
+				}
+
+				GLenum type = GL_UNSIGNED_BYTE;
+				if (image.bits == 8) {
+					// As is GL_UNSIGNED_BYTE
+				} else if (image.bits == 16) {
+					type = GL_UNSIGNED_SHORT;
+				} else {
+					// Unsupported type
+				}
+
+				// Load image to OpenGL texture buffer
+				glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, image.width, image.height, 0, format, type, &image.image.at(0));
+
+				textureIndex=tex.source;
+				// Mipmapping
+				//glGenerateMipmap(GL_TEXTURE_2D);
+
+			}
+		}
+
+
+		// Record VAO for later use
+		PrimitiveObject primitiveObject;
+		primitiveObject.vao = vao;
+		primitiveObject.vbos = vbos;
+		primitiveObject.textureID = texid;
+		primitiveObjects.push_back(primitiveObject);
+
+		glBindVertexArray(0);
 	}
+}
 void Model::bindModelNodes(std::vector<PrimitiveObject> &primitiveObjects,
-						tinygltf::Model &model,tinygltf::Node &node,
-						std::vector<Triangle>& rayTriangles, const glm::mat4& modelMatrix) {
+						tinygltf::Model &model,tinygltf::Node &node) {
+
 		// Bind buffers for the current mesh at the node
 		if ((node.mesh >= 0) && (node.mesh < model.meshes.size())) {
-			bindMesh(primitiveObjects, model, model.meshes[node.mesh], rayTriangles, modelMatrix);
+			bindMesh(primitiveObjects, model, model.meshes[node.mesh]);
 		}
 
 		// Recursive into children nodes
 		for (size_t i = 0; i < node.children.size(); i++) {
 			assert((node.children[i] >= 0) && (node.children[i] < model.nodes.size()));
-			bindModelNodes(primitiveObjects, model, model.nodes[node.children[i]], rayTriangles, modelMatrix);
+			bindModelNodes(primitiveObjects, model, model.nodes[node.children[i]]);
 		}
+
 	}
 
-	std::vector<Model::PrimitiveObject> Model::bindModel(tinygltf::Model &model,
-                        std::vector<Triangle>& rayTriangle, const glm::mat4& modelMatrix) {
+	std::vector<Model::PrimitiveObject> Model::bindModel(tinygltf::Model &model) {
 		std::vector<PrimitiveObject> primitiveObjects;
 
 		const tinygltf::Scene &scene = model.scenes[model.defaultScene];
 		for (size_t i = 0; i < scene.nodes.size(); ++i) {
 			assert((scene.nodes[i] >= 0) && (scene.nodes[i] < model.nodes.size()));
-			bindModelNodes(primitiveObjects, model, model.nodes[scene.nodes[i]], rayTriangle, modelMatrix);
+			bindModelNodes(primitiveObjects, model, model.nodes[scene.nodes[i]]);
 		}
 
 		return primitiveObjects;
@@ -686,12 +677,41 @@ void Model::bindModelNodes(std::vector<PrimitiveObject> &primitiveObjects,
 		drawModel(primitiveObjects, model);
 	}
 
+void Model::calculateMinY(tinygltf::Model& model, tinygltf::Node& node,
+	const glm::mat4& parentTransform,float& minY){
+	// Apply this node's transformation
+	glm::mat4 nodeTransform = parentTransform * getNodeTransform(node);
+
+	// Check every mesh attached to this node
+	if (node.mesh >= 0 && node.mesh < model.meshes.size()) {
+		const tinygltf::Mesh& mesh = model.meshes[node.mesh];
+		for (const auto& primitive : mesh.primitives) {
+			auto it = primitive.attributes.find("POSITION");
+			if (it == primitive.attributes.end()) continue;
+
+			const tinygltf::Accessor& accessor = model.accessors[it->second];
+
+			// Check every actual vertex
+			for (size_t i = 0; i < accessor.count; i++) {
+				glm::vec3 position = getPosition(model, accessor, i);
+				glm::vec4 transformedPosition = nodeTransform * glm::vec4(position, 1.0f);
+				minY = std::min(minY, transformedPosition.y);
+			}
+		}
+	}
+
+	// check child nodes
+	for (int childIndex : node.children) {
+		calculateMinY(model,model.nodes[childIndex],nodeTransform,minY);
+	}
+}
+
 	/**
 	 * Function to know what the minimum value of y is so that i can position it on the ground
 	 * by mutliplying the scale and getting the negative value as the center is (0,0,0)
 	 * this will be the new center as it's the exact height of the lower part of the model
 	 * so the feet will be right on the ground, hopefully :)
-	 * @return minimum value of
+	 * @return minimum value of y
 	 */
 	float Model::getModelMinY() {
 		float minY = std::numeric_limits<float>::max();
@@ -712,3 +732,65 @@ void Model::bindModelNodes(std::vector<PrimitiveObject> &primitiveObjects,
 		}
 		return minY>=0 ? 0.0f : (minY != std::numeric_limits<float>::max()) ? minY : 0.0f;
 	}
+
+void extractMeshFromTinyGLTF(
+    const tinygltf::Model& gltfModel,
+    const tinygltf::Mesh& mesh,
+    int defaultTextureIndex,
+    std::vector<Triangle>& targetTriangles)
+{
+    for (const auto& primitive : mesh.primitives) {
+        // 1. Extract Indices
+        std::vector<unsigned int> indices;
+        if (primitive.indices >= 0) {
+            const auto& indexAccessor = gltfModel.accessors[primitive.indices];
+            const auto& indexBufferView = gltfModel.bufferViews[indexAccessor.bufferView];
+            const auto& indexBuffer = gltfModel.buffers[indexBufferView.buffer];
+            const void* indexPtr = &(indexBuffer.data[indexBufferView.byteOffset + indexAccessor.byteOffset]);
+
+            indices.resize(indexAccessor.count);
+            if (indexAccessor.componentType == TINYGLTF_PARAMETER_TYPE_UNSIGNED_SHORT) {
+                const uint16_t* buf = static_cast<const uint16_t*>(indexPtr);
+                for (size_t i = 0; i < indexAccessor.count; ++i) indices[i] = buf[i];
+            } else if (indexAccessor.componentType == TINYGLTF_PARAMETER_TYPE_UNSIGNED_INT) {
+                const uint32_t* buf = static_cast<const uint32_t*>(indexPtr);
+                for (size_t i = 0; i < indexAccessor.count; ++i) indices[i] = buf[i];
+            } else if (indexAccessor.componentType == TINYGLTF_PARAMETER_TYPE_UNSIGNED_BYTE) {
+                const uint8_t* buf = static_cast<const uint8_t*>(indexPtr);
+                for (size_t i = 0; i < indexAccessor.count; ++i) indices[i] = buf[i];
+            }
+        }
+
+        // 2. Extract Positions (POSITION)
+        std::vector<float> positions;
+        if (primitive.attributes.find("POSITION") != primitive.attributes.end()) {
+            const auto& posAccessor = gltfModel.accessors[primitive.attributes.at("POSITION")];
+            const auto& posBufferView = gltfModel.bufferViews[posAccessor.bufferView];
+            const auto& posBuffer = gltfModel.buffers[posBufferView.buffer];
+            const float* posPtr = reinterpret_cast<const float*>(&posBuffer.data[posBufferView.byteOffset + posAccessor.byteOffset]);
+            positions.assign(posPtr, posPtr + posAccessor.count * 3);
+        }
+
+        // 3. Extract UV Coordinates (TEXCOORD_0)
+        std::vector<float> uvs(positions.size() / 3 * 2, 0.0f); // Default to (0,0) if missing
+        if (primitive.attributes.find("TEXCOORD_0") != primitive.attributes.end()) {
+            const auto& uvAccessor = gltfModel.accessors[primitive.attributes.at("TEXCOORD_0")];
+            const auto& uvBufferView = gltfModel.bufferViews[uvAccessor.bufferView];
+            const auto& uvBuffer = gltfModel.buffers[uvBufferView.buffer];
+            const float* uvPtr = reinterpret_cast<const float*>(&uvBuffer.data[uvBufferView.byteOffset + uvAccessor.byteOffset]);
+            uvs.assign(uvPtr, uvPtr + uvAccessor.count * 2);
+        }
+
+        // 4. Resolve Material Texture Index
+        int textureIndex = defaultTextureIndex;
+        if (primitive.material >= 0 && primitive.material < (int)gltfModel.materials.size()) {
+            const auto& mat = gltfModel.materials[primitive.material];
+            if (mat.pbrMetallicRoughness.baseColorTexture.index >= 0) {
+                textureIndex = mat.pbrMetallicRoughness.baseColorTexture.index;
+            }
+        }
+
+        // 5. Send to your general function
+        addMeshToRayTracer(positions, uvs, indices, textureIndex, DIFF, targetTriangles);
+    }
+}

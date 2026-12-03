@@ -70,11 +70,13 @@ void main()
         }
         shadow /=float(nb);
     }
+
     // Lambertian lighting with shadow
     vec3 v = brdf * theta * irradiance * shadow;
-    if(isMirror == 1) {
-        v = texColor * 1.8; // Or use your ray-traced color output
+   if(isMirror == 1) {
+       v = texture(textureSampler, uv).rgb; // Or use your ray-traced color output
     }
+
     vec3 c = v / (vec3(1.0) + v);
 
     //gamma correction
