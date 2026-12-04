@@ -38,14 +38,8 @@ static Vec triangleBoundsMax(const Triangle& tri){
     );
 }
 
-void addMeshToRayTracer(
-    const std::vector<float>& positions,
-    const std::vector<float>& uvs,
-    const std::vector<unsigned int>& indices,
-    int textureIndex,
-    Refl_t reflectionType,
-    std::vector<Triangle>& targetTriangles)
-{
+void addMeshToRayTracer(const std::vector<float>& positions,const std::vector<float>& uvs,const std::vector<unsigned int>& indices,
+    int textureIndex,Refl_t reflectionType,std::vector<Triangle>& targetTriangles){
     for (size_t i = 0; i < indices.size(); i += 3) {
         unsigned int idx0 = indices[i];
         unsigned int idx1 = indices[i + 1];
@@ -59,9 +53,7 @@ void addMeshToRayTracer(
         Vec uv1(uvs[idx1 * 2], uvs[idx1 * 2 + 1]);
         Vec uv2(uvs[idx2 * 2], uvs[idx2 * 2 + 1]);
 
-        // Push both triangles making up the quad/polygon
         Material material{ reflectionType, Vec(0,0,0), Vec(1, 1, 1), textureIndex };   // Specular mirror
-
         targetTriangles.push_back(Triangle(p0, p1, p2, uv0, uv1, uv2, material ));
     }
 }

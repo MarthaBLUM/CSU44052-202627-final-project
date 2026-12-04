@@ -77,6 +77,7 @@ struct Model {
 
     glm::vec2 getTexCoord(const tinygltf::Model& model, const tinygltf::Accessor& accessor, size_t index);
 
+    // initalising the model
     bool loadModel(tinygltf::Model &model, const char *filename);
     void initialize(const std::string& modelName);
     unsigned int getIndex(const tinygltf::Model& model, const tinygltf::Accessor& accessor, size_t index);
@@ -87,6 +88,7 @@ struct Model {
                         tinygltf::Model &model,tinygltf::Node &node);
     std::vector<PrimitiveObject> bindModel(tinygltf::Model &model);
 
+    // Rendering the model
     void drawMesh(const std::vector<PrimitiveObject> &primitiveObjects,
                 tinygltf::Model &model, tinygltf::Mesh &mesh);
     void drawModelNodes(const std::vector<PrimitiveObject>& primitiveObjects,
@@ -94,8 +96,9 @@ struct Model {
     void drawModel(const std::vector<PrimitiveObject>& primitiveObjects,tinygltf::Model &model) ;
     void render(glm::mat4 cameraMatrix, glm::mat4 modelMatrix, glm::mat4 lightSpaceMatrix, GLuint shadowMapTexture, float time,
         const glm::vec3& lightPosition, const glm::vec3& lightIntensity);
+    // Ray tracing the model
     void extractMeshFromTinyGLTF(const tinygltf::Model& gltfModel,const tinygltf::Mesh& mesh,
-        const glm::mat4& worldTransform,int defaultTextureIndex,std::vector<Triangle>& targetTriangles);
+        const glm::mat4& worldTransform,const std::vector<glm::mat4>& jointMatrices, int defaultTextureIndex,std::vector<Triangle>& targetTriangles);
     void buildRayTracingGeometry(const glm::mat4& modelMatrix,std::vector<Triangle>& targetTriangles);
 
     void calculateMinY(tinygltf::Model& model, tinygltf::Node& node,

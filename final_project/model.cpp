@@ -732,22 +732,90 @@ void Model::calculateMinY(tinygltf::Model& model, tinygltf::Node& node,
 		}
 		return minY>=0 ? 0.0f : (minY != std::numeric_limits<float>::max()) ? minY : 0.0f;
 	}
+
+/**
+ * applies LBS skinning done in model.vert and returns the new position of the position
+ * @param position current position of the vertex
+ * @param joints
+ * @param weights
+ * @param jointMatrices
+ * @param modelMatrix
+ * @return new position of the vertex after skinning
+ */
+glm::vec3 skinVertex(const glm::vec3& position,const glm::ivec4& joints,const glm::vec4& weights,
+                     const std::vector<glm::mat4>& jointMatrices, const glm::mat4& modelMatrix) {
+	glm::mat4 skinMatrix(0.0f);
+	// LBS calculation
+	for (int i = 0; i < 4; ++i) skinMatrix += weights[i] * jointMatrices[joints[i]];
+	glm::vec4 skinnedPosition = skinMatrix * glm::vec4(position, 1.0f);
+	glm::vec4 worldPosition = modelMatrix * skinnedPosition;
+	return glm::vec3(worldPosition);
+}
 void Model::extractMeshFromTinyGLTF(const tinygltf::Model& gltfModel, const tinygltf::Mesh& mesh,const glm::mat4& worldTransform,
-    int defaultTextureIndex,std::vector<Triangle>& targetTriangles){
+    const std::vector<glm::mat4>& jointMatrices, int defaultTextureIndex,std::vector<Triangle>& targetTriangles){
     for (const auto& primitive : mesh.primitives) {
         if (primitive.mode != TINYGLTF_MODE_TRIANGLES && primitive.mode != -1) continue;
         // vertex positions
         auto posIt = primitive.attributes.find("POSITION");
         if (posIt == primitive.attributes.end()) continue;
 
-        const auto& posAccessor = gltfModel.accessors[posIt->second];
+    	const auto& posAccessor = gltfModel.accessors[posIt->second];
         std::vector<float> positions;
         positions.reserve(posAccessor.count * 3);
 
+    	// Get bone indices and weights
+    	const auto& jointsAccessor = gltfModel.accessors[primitive.attributes.at("JOINTS_0")];
+    	const auto& weightsAccessor = gltfModel.accessors[primitive.attributes.at("WEIGHTS_0")];
+
+    	const auto& jointsView = gltfModel.bufferViews[jointsAccessor.bufferView];
+    	const auto& weightsView = gltfModel.bufferViews[weightsAccessor.bufferView];
+
+    	const auto& jointsBuffer = gltfModel.buffers[jointsView.buffer];
+    	const auto& weightsBuffer = gltfModel.buffers[weightsView.buffer];
+
+    	const unsigned char* jointsData =
+			jointsBuffer.data.data() + jointsView.byteOffset + jointsAccessor.byteOffset;
+
+    	const unsigned char* weightsData =
+			weightsBuffer.data.data() + weightsView.byteOffset + weightsAccessor.byteOffset;
+
+    	int jointsStride = jointsAccessor.ByteStride(jointsView);
+    	int weightsStride = weightsAccessor.ByteStride(weightsView);
+
         for (size_t i = 0; i < posAccessor.count; ++i) {
             glm::vec3 p = getPosition(gltfModel, posAccessor, i);
+
+        	const unsigned char* jp = jointsData + i * jointsStride;
+        	const unsigned char* wp = weightsData + i * weightsStride;
+        	glm::ivec4 joints(0); glm::vec4 weights(0.0f);
+        	// check joint type and read indices
+        	if (jointsAccessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT) {
+        		uint16_t values[4];
+        		std::memcpy(values, jp, sizeof(values));
+        		joints = glm::ivec4(values[0], values[1], values[2], values[3]);
+        	}else if (jointsAccessor.componentType ==TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE) {
+        		uint8_t values[4];
+        		std::memcpy(values, jp, sizeof(values));
+        		joints = glm::ivec4(values[0], values[1], values[2], values[3]);
+        	}
+
+        	// Check weights type and read them
+        	if (weightsAccessor.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT) {
+        		float values[4];
+        		std::memcpy(values, wp, sizeof(values));
+        		weights = glm::vec4(values[0], values[1], values[2], values[3]);
+        	} else if (weightsAccessor.componentType ==TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE) {
+        		uint8_t values[4];
+        		std::memcpy(values, wp, sizeof(values));
+        		weights = glm::vec4(values[0], values[1], values[2], values[3]) / 255.0f;
+        	} else if (weightsAccessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT) {
+        		uint16_t values[4];
+        		std::memcpy(values, wp, sizeof(values));
+        		weights = glm::vec4(values[0], values[1], values[2], values[3]) / 65535.0f;
+        	}
+
             // calculate world position
-            glm::vec4 world = worldTransform * glm::vec4(p, 1.0f);
+            glm::vec3 world = skinVertex(p,joints, weights, jointMatrices, worldTransform);
             positions.push_back(world.x); positions.push_back(world.y);positions.push_back(world.z);
         }
         // texture coordinates
@@ -806,7 +874,8 @@ void Model::buildRayTracingGeometry(const glm::mat4& modelMatrix, std::vector<Tr
 		glm::mat4 nodeWorldTransform = parentTransform * getNodeTransform(node);
 		// extract mesh
 		if (node.mesh >= 0 && node.mesh < static_cast<int>(model.meshes.size())) {
-			extractMeshFromTinyGLTF(model,model.meshes[node.mesh], modelMatrix * nodeWorldTransform,-1,targetTriangles);
+			const std::vector<glm::mat4>& jointMatrices = skinObjects[node.skin].jointMatrices;
+			extractMeshFromTinyGLTF(model, model.meshes[node.mesh], modelMatrix * nodeWorldTransform, jointMatrices, -1,targetTriangles);
 		}
 		for (int childIndex : node.children)
 			visitNode(childIndex, nodeWorldTransform);

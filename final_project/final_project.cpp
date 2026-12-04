@@ -974,7 +974,9 @@ static void key_callback(GLFWwindow *window, int key, int scancode, int action, 
 		(action == GLFW_REPEAT || action == GLFW_PRESS))
 		viewAzimuth += 1.0f;
 
-	if (action== GLFW_KEY_U) updateMirror=!updateMirror;
+	if (key== GLFW_KEY_U  && action == GLFW_PRESS) {
+		updateMirror = !updateMirror;
+	}
 	updateCameraPos();
 	if (key == GLFW_KEY_W && (action == GLFW_REPEAT || action == GLFW_PRESS))
 	{
