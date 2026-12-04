@@ -9,6 +9,7 @@
 #include <string>
 #include <map>
 #include <vector>
+#include <functional>
 #include "tiny_gltf.h"
 
 #include <render/shader.h>
@@ -93,10 +94,12 @@ struct Model {
     void drawModel(const std::vector<PrimitiveObject>& primitiveObjects,tinygltf::Model &model) ;
     void render(glm::mat4 cameraMatrix, glm::mat4 modelMatrix, glm::mat4 lightSpaceMatrix, GLuint shadowMapTexture, float time,
         const glm::vec3& lightPosition, const glm::vec3& lightIntensity);
-    void calculateMinY(tinygltf::Model& model,
-        tinygltf::Node& node,
-        const glm::mat4& parentTransform,
-        float& minY);
+    void extractMeshFromTinyGLTF(const tinygltf::Model& gltfModel,const tinygltf::Mesh& mesh,
+        const glm::mat4& worldTransform,int defaultTextureIndex,std::vector<Triangle>& targetTriangles);
+    void buildRayTracingGeometry(const glm::mat4& modelMatrix,std::vector<Triangle>& targetTriangles);
+
+    void calculateMinY(tinygltf::Model& model, tinygltf::Node& node,
+        const glm::mat4& parentTransform, float& minY);
     float getModelMinY();
     void cleanup(){glDeleteProgram(programID);}
 

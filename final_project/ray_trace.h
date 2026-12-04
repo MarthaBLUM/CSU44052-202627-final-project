@@ -8,33 +8,30 @@
 #include <glm/glm.hpp>
 #include <vector>
 #include <algorithm>
-#include <numeric>
-#include <limits>
-#include <cmath>
 
 extern glm::vec3 lightIntensity;
 extern glm::vec3 lightPosition;
 
 
 struct Vec {        // Usage: time ./smallpt 5000 && xv image.ppm
-		double x, y, z;                  // position, also color (r,g,b)
-		Vec(double x_=0, double y_=0, double z_=0){ x=x_; y=y_; z=z_; }
-		Vec operator+(const Vec &b) const { return Vec(x+b.x,y+b.y,z+b.z); }
-		Vec operator-(const Vec &b) const { return Vec(x-b.x,y-b.y,z-b.z); }
-		Vec operator*(double b) const { return Vec(x*b,y*b,z*b); }
-		Vec operator/(const Vec& b) const { return Vec(x/b.x,y/b.y,z/b.z); }
-		Vec mult(const Vec &b) const { return Vec(x*b.x,y*b.y,z*b.z); }
-		Vec& norm(){ return *this = *this * (1/sqrt(x*x+y*y+z*z)); } //divide by it's length
-		double dot(const Vec &b) const { return x*b.x+y*b.y+z*b.z; } // cross:
-		double length()const { return sqrt(x*x + y*y + z*z); }
-		Vec operator%(const Vec&b) const{return Vec(y*b.z-z*b.y,z*b.x-x*b.z,x*b.y-y*b.x);}
-	};
+	double x, y, z;                  // position, also color (r,g,b)
+	Vec(double x_=0, double y_=0, double z_=0){ x=x_; y=y_; z=z_; }
+	Vec operator+(const Vec &b) const { return Vec(x+b.x,y+b.y,z+b.z); }
+	Vec operator-(const Vec &b) const { return Vec(x-b.x,y-b.y,z-b.z); }
+	Vec operator*(double b) const { return Vec(x*b,y*b,z*b); }
+	Vec operator/(const Vec& b) const { return Vec(x/b.x,y/b.y,z/b.z); }
+	Vec mult(const Vec &b) const { return Vec(x*b.x,y*b.y,z*b.z); }
+	Vec& norm(){ return *this = *this * (1/sqrt(x*x+y*y+z*z)); } //divide by it's length
+	double dot(const Vec &b) const { return x*b.x+y*b.y+z*b.z; } // cross:
+	double length()const { return sqrt(x*x + y*y + z*z); }
+	Vec operator%(const Vec&b) const{return Vec(y*b.z-z*b.y,z*b.x-x*b.z,x*b.y-y*b.x);}
+};
 
-    struct Ray {
-        Vec o, d;
-        Ray(Vec origin, Vec direction)
-            : o(origin), d(direction) {}
-    };
+struct Ray {
+    Vec o, d;
+    Ray(Vec origin, Vec direction)
+        : o(origin), d(direction) {}
+};
 
 enum Refl_t {DIFF,SPEC,REFR};
 
@@ -103,7 +100,7 @@ struct BVHNode {
 	int left=-1 ;
 	int right= -1;
 
-	uint start = 0;
+	uint firstTriIdx = 0;
 	uint count = 0;
 
 	bool isLeaf() const { return left == -1 && right == -1;}
@@ -158,9 +155,10 @@ struct RayTracedMirror {
 	std::vector<BVHPrimitive> bvhPrimitives;
 	std::vector<BVHNode> bvhNodes;
 
+	void updateNodeBounds(uint nodeIdx) ;
 	int buildBVHRecursive(int start, int end);
 	void buildBVH();
-	bool intersectBVH(const Ray& ray, double& closestT, int& hitID,int& hitType);
+	bool intersectBVH(const Ray& ray, double& closestT, int& hitID,int& hitType, double& outU, double& outV);
 
 	//------- Setters -------//
 	void setMirrors(const std::vector<Mirror>& newMirrors) {mirrors=newMirrors;}
@@ -172,7 +170,7 @@ struct RayTracedMirror {
 	void addModelTriangle(const Triangle& triangle){modelTriangles.push_back(triangle);}
 	void addSphere(const Sphere& sphere){spheres.push_back(sphere);}
 
-    bool intersect(const Ray& ray,double& t, int& id, int& type) ;
+    bool intersect(const Ray& ray,double& t, int& id, int& type, double& outU, double& outV) ;
     Vec radiance(const Ray& r, int depth, unsigned short* Xi) ;
 
     void initialise() {

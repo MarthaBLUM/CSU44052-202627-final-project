@@ -73,7 +73,7 @@ void main()
 
     // Lambertian lighting with shadow
     vec3 v = brdf * theta * irradiance * shadow;
-   if(isMirror == 1) {
+    if(isMirror == 1) {
        v = texture(textureSampler, uv).rgb; // Or use your ray-traced color output
     }
 

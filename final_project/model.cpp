@@ -732,65 +732,86 @@ void Model::calculateMinY(tinygltf::Model& model, tinygltf::Node& node,
 		}
 		return minY>=0 ? 0.0f : (minY != std::numeric_limits<float>::max()) ? minY : 0.0f;
 	}
-
-void extractMeshFromTinyGLTF(
-    const tinygltf::Model& gltfModel,
-    const tinygltf::Mesh& mesh,
-    int defaultTextureIndex,
-    std::vector<Triangle>& targetTriangles)
-{
+void Model::extractMeshFromTinyGLTF(const tinygltf::Model& gltfModel, const tinygltf::Mesh& mesh,const glm::mat4& worldTransform,
+    int defaultTextureIndex,std::vector<Triangle>& targetTriangles){
     for (const auto& primitive : mesh.primitives) {
-        // 1. Extract Indices
-        std::vector<unsigned int> indices;
+        if (primitive.mode != TINYGLTF_MODE_TRIANGLES && primitive.mode != -1) continue;
+        // vertex positions
+        auto posIt = primitive.attributes.find("POSITION");
+        if (posIt == primitive.attributes.end()) continue;
+
+        const auto& posAccessor = gltfModel.accessors[posIt->second];
+        std::vector<float> positions;
+        positions.reserve(posAccessor.count * 3);
+
+        for (size_t i = 0; i < posAccessor.count; ++i) {
+            glm::vec3 p = getPosition(gltfModel, posAccessor, i);
+            // calculate world position
+            glm::vec4 world = worldTransform * glm::vec4(p, 1.0f);
+            positions.push_back(world.x); positions.push_back(world.y);positions.push_back(world.z);
+        }
+        // texture coordinates
+        std::vector<float> uvs(posAccessor.count * 2, 0.0f);
+    	auto uvIt = primitive.attributes.find("TEXCOORD_0");
+
+        if (uvIt != primitive.attributes.end()) {
+            const auto& uvAccessor =gltfModel.accessors[uvIt->second];
+            size_t uvCount = std::min(static_cast<size_t>(posAccessor.count),static_cast<size_t>(uvAccessor.count));
+
+            for (size_t i = 0; i < uvCount; ++i) {
+                glm::vec2 uv =getTexCoord(gltfModel, uvAccessor, i);
+                uvs[i * 2] = uv.x; uvs[i * 2 + 1] = uv.y;
+            }
+        }
+        std::vector<unsigned int> indices; // triangle indices
         if (primitive.indices >= 0) {
             const auto& indexAccessor = gltfModel.accessors[primitive.indices];
-            const auto& indexBufferView = gltfModel.bufferViews[indexAccessor.bufferView];
-            const auto& indexBuffer = gltfModel.buffers[indexBufferView.buffer];
-            const void* indexPtr = &(indexBuffer.data[indexBufferView.byteOffset + indexAccessor.byteOffset]);
-
-            indices.resize(indexAccessor.count);
-            if (indexAccessor.componentType == TINYGLTF_PARAMETER_TYPE_UNSIGNED_SHORT) {
-                const uint16_t* buf = static_cast<const uint16_t*>(indexPtr);
-                for (size_t i = 0; i < indexAccessor.count; ++i) indices[i] = buf[i];
-            } else if (indexAccessor.componentType == TINYGLTF_PARAMETER_TYPE_UNSIGNED_INT) {
-                const uint32_t* buf = static_cast<const uint32_t*>(indexPtr);
-                for (size_t i = 0; i < indexAccessor.count; ++i) indices[i] = buf[i];
-            } else if (indexAccessor.componentType == TINYGLTF_PARAMETER_TYPE_UNSIGNED_BYTE) {
-                const uint8_t* buf = static_cast<const uint8_t*>(indexPtr);
-                for (size_t i = 0; i < indexAccessor.count; ++i) indices[i] = buf[i];
+            indices.reserve(indexAccessor.count);
+            for (size_t i = 0; i < indexAccessor.count; ++i) {
+                indices.push_back(getIndex(gltfModel, indexAccessor, i));
+            }
+        }
+        else { // if no index buffer
+            indices.reserve(posAccessor.count);
+            for (size_t i = 0; i < posAccessor.count; ++i) {
+                indices.push_back(static_cast<unsigned int>(i));
             }
         }
 
-        // 2. Extract Positions (POSITION)
-        std::vector<float> positions;
-        if (primitive.attributes.find("POSITION") != primitive.attributes.end()) {
-            const auto& posAccessor = gltfModel.accessors[primitive.attributes.at("POSITION")];
-            const auto& posBufferView = gltfModel.bufferViews[posAccessor.bufferView];
-            const auto& posBuffer = gltfModel.buffers[posBufferView.buffer];
-            const float* posPtr = reinterpret_cast<const float*>(&posBuffer.data[posBufferView.byteOffset + posAccessor.byteOffset]);
-            positions.assign(posPtr, posPtr + posAccessor.count * 3);
-        }
-
-        // 3. Extract UV Coordinates (TEXCOORD_0)
-        std::vector<float> uvs(positions.size() / 3 * 2, 0.0f); // Default to (0,0) if missing
-        if (primitive.attributes.find("TEXCOORD_0") != primitive.attributes.end()) {
-            const auto& uvAccessor = gltfModel.accessors[primitive.attributes.at("TEXCOORD_0")];
-            const auto& uvBufferView = gltfModel.bufferViews[uvAccessor.bufferView];
-            const auto& uvBuffer = gltfModel.buffers[uvBufferView.buffer];
-            const float* uvPtr = reinterpret_cast<const float*>(&uvBuffer.data[uvBufferView.byteOffset + uvAccessor.byteOffset]);
-            uvs.assign(uvPtr, uvPtr + uvAccessor.count * 2);
-        }
-
-        // 4. Resolve Material Texture Index
+        // Resolve material texture to the glTF IMAGE index
         int textureIndex = defaultTextureIndex;
-        if (primitive.material >= 0 && primitive.material < (int)gltfModel.materials.size()) {
-            const auto& mat = gltfModel.materials[primitive.material];
-            if (mat.pbrMetallicRoughness.baseColorTexture.index >= 0) {
-                textureIndex = mat.pbrMetallicRoughness.baseColorTexture.index;
+        if (primitive.material >= 0 &&primitive.material < static_cast<int>(gltfModel.materials.size())) {
+        	const auto& material = gltfModel.materials[primitive.material];
+        	int gltfTextureIndex = material.pbrMetallicRoughness.baseColorTexture.index;
+            if (gltfTextureIndex >= 0 && gltfTextureIndex < static_cast<int>(gltfModel.textures.size())) {
+                textureIndex = gltfModel.textures[gltfTextureIndex].source;
             }
         }
-
-        // 5. Send to your general function
-        addMeshToRayTracer(positions, uvs, indices, textureIndex, DIFF, targetTriangles);
+        // add to ray-tracing triangles
+        addMeshToRayTracer(positions,uvs,indices,textureIndex,DIFF,targetTriangles);
     }
+}
+void Model::buildRayTracingGeometry(const glm::mat4& modelMatrix, std::vector<Triangle>& targetTriangles){
+	targetTriangles.clear();
+	if (model.scenes.empty()) return;
+	int sceneIndex = model.defaultScene;
+	if (sceneIndex < 0 ||sceneIndex >= static_cast<int>(model.scenes.size())) sceneIndex = 0;
+	const tinygltf::Scene& scene = model.scenes[sceneIndex];
+
+	// visit recusrivzly nodes in the scene
+	std::function<void(int, const glm::mat4&)> visitNode;
+	visitNode = [&](int nodeIndex, const glm::mat4& parentTransform) {
+		if (nodeIndex < 0 ||nodeIndex >= static_cast<int>(model.nodes.size())) return;
+		const tinygltf::Node& node = model.nodes[nodeIndex];
+		glm::mat4 nodeWorldTransform = parentTransform * getNodeTransform(node);
+		// extract mesh
+		if (node.mesh >= 0 && node.mesh < static_cast<int>(model.meshes.size())) {
+			extractMeshFromTinyGLTF(model,model.meshes[node.mesh], modelMatrix * nodeWorldTransform,-1,targetTriangles);
+		}
+		for (int childIndex : node.children)
+			visitNode(childIndex, nodeWorldTransform);
+	};
+	for (int rootNode : scene.nodes)
+		visitNode(rootNode, glm::mat4(1.0f));
+	std::cout << "Alien ray-tracing triangles: " << targetTriangles.size() << std::endl;
 }

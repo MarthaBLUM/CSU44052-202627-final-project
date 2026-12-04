@@ -4,10 +4,20 @@
 
 #include <ray_trace.h>
 
+/**calculates the centroid of a given triangle
+ *
+ * @param tri triangle to calculate centroid of
+ * @return centroid of the triangle
+ */
 static Vec triangleCentroid(const Triangle& tri){
     return (tri.p0 + tri.p1 + tri.p2) / 3.0;
 }
 
+/** calculates vector containing minimum of each axis of the triangle
+ *
+ * @param tri
+ * @return minimum bounds on each axis
+ */
 static Vec triangleBoundsMin(const Triangle& tri){
     return Vec(
         std::min({tri.p0.x, tri.p1.x, tri.p2.x}),
@@ -15,7 +25,11 @@ static Vec triangleBoundsMin(const Triangle& tri){
         std::min({tri.p0.z, tri.p1.z, tri.p2.z})
     );
 }
-
+/** calculates vector containing maximum of each axis of the triangle
+ *
+ * @param tri
+ * @return maximum bounds on each axis
+ */
 static Vec triangleBoundsMax(const Triangle& tri){
     return Vec(
         std::max({tri.p0.x, tri.p1.x, tri.p2.x}),
@@ -142,9 +156,9 @@ Vec RayTracedMirror::sampleTexture(int textureIndex, const Vec& uv) const{
     double u = uv.x - floor(uv.x);
     double v = uv.y - floor(uv.y);
 
-    int x = std::min(tex.width - 1,(int)(u * tex.width));
-    int y = std::min(tex.height - 1, (int)((1.0 - v) * tex.height));
-    int channels = (tex.width * tex.height > 0) ? (int)(tex.pixels.size() / (tex.width * tex.height)) : 3;
+    int x = std::min(tex.width - 1,static_cast<int>(u * tex.width)); x = x<0 ? 0 : x;
+    int y = std::min(tex.height - 1, static_cast<int>((1.0 - v) * tex.height)); y = y<0 ? 0:y;
+    int channels = (tex.width * tex.height > 0) ? static_cast<int>(tex.pixels.size() / (tex.width * tex.height)) : 3;
     int index = (y * tex.width + x) * channels;
 
     return Vec(
@@ -154,7 +168,7 @@ Vec RayTracedMirror::sampleTexture(int textureIndex, const Vec& uv) const{
     );
 }
 
-bool RayTracedMirror::intersect(const Ray& ray,double& t, int& id, int& type) {
+bool RayTracedMirror::intersect(const Ray& ray,double& t, int& id, int& type, double& outU, double& outV) {
     const double INF=t = 1e20;
     int numSpheres = static_cast<int>(spheres.size());
     // Type 0: sphere (light)
@@ -162,15 +176,16 @@ bool RayTracedMirror::intersect(const Ray& ray,double& t, int& id, int& type) {
         double d = spheres[i].intersect(ray);
         if (d > 0 && d < t) {t = d;id = i;type = 0;}
     }
-    intersectBVH(ray,t,id,type);
+    intersectBVH(ray,t,id,type,outU,outV);
 	return t < INF;
 }
 Vec RayTracedMirror::radiance(const Ray& r, int depth, unsigned short* Xi) {
     double t;
     int id = 0;
     int type = 0;
+    double hitU = 0, hitV = 0;
 
-    if (!intersect(r, t, id, type)) return Vec();
+    if (!intersect(r, t, id, type, hitU, hitV)) return Vec();
     Vec x = r.o + r.d * t;
     Vec n, f, e;
     Refl_t refl;
@@ -187,13 +202,9 @@ Vec RayTracedMirror::radiance(const Ray& r, int depth, unsigned short* Xi) {
         e = obj.material.emission;
         refl = obj.material.refl;
 
-        double u ,v;
-        obj.intersect(r, u, v);
-
-        // Interpolate UV coordinates.
-        Vec uv = obj.getUV(u, v);
-
-        // Sample the original glTF texture.
+        //Interpolate UV coords
+        Vec uv = obj.getUV(hitU, hitV);
+        // Sample original glTF texture
         f = obj.material.colour.mult(sampleTexture(obj.material.textureIndex, uv));
     }
     Vec nl = n.dot(r.d) < 0 ? n : n * -1;
@@ -360,7 +371,15 @@ void RayTracedMirror::updateMirrorReflection(Mirror& mirror, const glm::vec3& ey
 }
 
 static bool intersectHelper(const Ray& ray, const Vec& boundsMin, const Vec& boundsMax, double maxT) {
-    double tMin=0.0;
+     /*float tx1 = (boundsMin.x - ray.o.x) / ray.d.x, tx2 = (boundsMax.x - ray.o.x) / ray.d.x;
+    float tmin = std::min( tx1, tx2 ), tmax = std::max( tx1, tx2 );
+    float ty1 = (boundsMin.y - ray.o.y) / ray.d.y, ty2 = (boundsMax.y - ray.o.y) / ray.d.y;
+    tmin = std::max( tmin, std::min( ty1, ty2 ) ), tmax = std::min( tmax, std::max( ty1, ty2 ) );
+    float tz1 = (boundsMin.z - ray.o.z) / ray.d.z, tz2 = (boundsMax.z - ray.o.z) / ray.d.z;
+    tmin = std::max( tmin, std::min( tz1, tz2 ) ), tmax = std::min( tmax, std::max( tz1, tz2 ) );
+    return tmax >= tmin && tmin < ray.t && tmax > 0;*/
+
+   double tMin=0.0;
     double tMax=maxT;
     const double origin[3] = {ray.o.x, ray.o.y, ray.o.z};
     const double direction[3] = {ray.d.x, ray.d.y, ray.d.z};
@@ -410,12 +429,29 @@ void RayTracedMirror::buildBVH(){
               << bvhPrimitives.size() << " triangles and "
               << bvhNodes.size() << " nodes."
               << std::endl;
-
-    std::cout << "Static triangles: " << triangles.size() << '\n';
-    std::cout << "Model triangles: " << modelTriangles.size() << '\n';
-    std::cout << "BVH nodes: " << bvhNodes.size() << '\n';
 }
 
+void RayTracedMirror::updateNodeBounds(uint nodeIdx) {
+    BVHNode& node = bvhNodes[nodeIdx];
+    node.boundsMin = std::numeric_limits<double>::max();
+    node.boundsMax = -std::numeric_limits<double>::max();
+    auto getMin = [](const Vec& a, const Vec& b) {
+        return Vec(std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z));
+    };
+    auto getMax = [](const Vec& a, const Vec& b) {
+        return Vec(std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z));
+    };
+    for (uint i = node.firstTriIdx; i<node.firstTriIdx + node.count; i++) {
+        const BVHPrimitive& primitive = bvhPrimitives[i];
+
+        const Triangle& leafTri = primitive.type == 1 ? triangles[primitive.triangleIndex] : modelTriangles[primitive.triangleIndex];
+        Vec triMin = triangleBoundsMin(leafTri);
+        Vec triMax = triangleBoundsMax(leafTri);
+        Vec centroid = triangleCentroid(leafTri);
+        node.boundsMin = getMin(node.boundsMin, triMin);
+        node.boundsMax = getMax(node.boundsMax, triMax);
+    }
+}
 int RayTracedMirror::buildBVHRecursive(int start, int end){
     int nodeIndex = (int)bvhNodes.size();
     bvhNodes.emplace_back();
@@ -473,7 +509,7 @@ int RayTracedMirror::buildBVHRecursive(int start, int end){
 
     // Leaf node
     if (primitiveCount <= 4) {
-        bvhNodes[nodeIndex].start = start;
+        bvhNodes[nodeIndex].firstTriIdx = start;
         bvhNodes[nodeIndex].count = primitiveCount;
         return nodeIndex;
     }
@@ -517,15 +553,8 @@ int RayTracedMirror::buildBVHRecursive(int start, int end){
     return nodeIndex;
 }
 
-bool RayTracedMirror::intersectBVH(
-    const Ray& ray,
-    double& closestT,
-    int& hitID,
-    int& hitType
-)
-{
-    if (bvhNodes.empty())
-        return false;
+bool RayTracedMirror::intersectBVH(const Ray& ray,double& closestT,int& hitID,int& hitType,double& outU, double& outV){
+    if (bvhNodes.empty())return false;
 
     bool hit = false;
 
@@ -533,28 +562,18 @@ bool RayTracedMirror::intersectBVH(
     stack.push_back(0);
 
     while (!stack.empty()) {
-
         int nodeIndex = stack.back();
         stack.pop_back();
 
         const BVHNode& node = bvhNodes[nodeIndex];
 
         // Skip nodes the ray cannot hit
-        if (!intersectHelper(
-            ray,
-            node.boundsMin,
-            node.boundsMax,
-            closestT
-        )) {
+        if (!intersectHelper(ray,node.boundsMin,node.boundsMax,closestT)) {
             continue;
         }
 
         if (node.isLeaf()) {
-
-            for (int i = node.start;
-                 i < node.start + node.count;
-                 ++i)
-            {
+            for (int i = node.firstTriIdx; i < node.firstTriIdx + node.count; ++i) {
                 const BVHPrimitive& primitive = bvhPrimitives[i];
 
                 const Triangle& tri =
@@ -569,6 +588,7 @@ bool RayTracedMirror::intersectBVH(
                     closestT = d;
                     hitID = primitive.triangleIndex;
                     hitType = primitive.type;
+                    outU=u; outV=v;
                     hit = true;
                 }
             }

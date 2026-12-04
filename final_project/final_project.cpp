@@ -365,9 +365,9 @@ struct Corridor {
         	Vec uv4(uv_buffer_data[uvOffset + 6],uv_buffer_data[uvOffset + 7], 0.0);
 
         	Material material = wallMaterial; // Default to Wall
-        	if (fabs(p1.y - FLOOR_Y) < 1.0 && fabs(p2.y - FLOOR_Y) < 1.0) {
+        	if (fabs(p1.y - FLOOR_Y) < 1.0 && abs(p3.y - FLOOR_Y) < 1.0 && abs(p4.y - FLOOR_Y) < 1.0 && fabs(p2.y - FLOOR_Y) < 1.0) {
         		material = floorMaterial; // Floor texture
-        	} else if (fabs(p1.y - CEILING_Y) < 1.0 && fabs(p2.y - CEILING_Y) < 1.0) {
+        	} else if (fabs(p1.y - CEILING_Y) < 1.0 && fabs(p3.y - CEILING_Y) < 1.0 && fabs(p4.y - CEILING_Y) < 1.0 && fabs(p2.y - CEILING_Y) < 1.0) {
         		material = ceilingMaterial; // Ceiling texture
         	}
         	triangles.push_back(Triangle(p1, p2, p3, uv1, uv2, uv3, material));
@@ -485,10 +485,6 @@ struct Corridor {
 		wallTextureID = LoadTextureTileBox("../final_project/wall.png", mirror);
 		floorTextureID = LoadTextureTileBox("../final_project/floor.png", mirror);
 		ceilingTextureID = LoadTextureTileBox("../final_project/ceiling.png", mirror);
-
-		wallMaterial = { DIFF, Vec(0,0,0), Vec(1, 1, 1), (int)wallTextureID };
-		floorMaterial = { DIFF, Vec(0,0,0), Vec(1, 1, 1), (int)floorTextureID };
-		ceilingMaterial = { DIFF, Vec(0,0,0), Vec(1, 1, 1), (int)ceilingTextureID };
 
 		// Get a handle for our "MVP" uniform
 		mvpMatrixID = glGetUniformLocation(programID, "MVP");
@@ -832,29 +828,14 @@ int main(void)
 	Corridor corridors;
 	corridors.initialise(mirror);
 
-	std::cout << "[DEBUG1] Total triangles initialized: " << mirror.triangles.size() << std::endl;
-
 	//Monster model
 	Model monster;
 
 	monster.initialize("monster");
 
-	mirror.setModelTriangles(mirror.triangles);
-
-	std::cout << "[DEBUG 2] Total triangles initialized: " << mirror.triangles.size() << std::endl;
 	mirror.initialise();
 	mirror.buildBVH();
-	std::cout << "[DEBUG 3] Total triangles after initialized: " << mirror.triangles.size() << std::endl;
 	corridors.mirrors = mirror.mirrors;
-	std::cout << "[DEBUG] Total mirrors initialized: " << mirror.mirrors.size() << std::endl;
-
-	for (size_t i = 0; i < mirror.mirrors.size(); ++i) {
-		std::cout << "  - Mirror " << i
-				  << " | Texture ID: " << mirror.mirrors[i].textureID
-				  << " | Center: (" << mirror.mirrors[i].center.x
-				  << ", " << mirror.mirrors[i].center.y
-				  << ", " << mirror.mirrors[i].center.z << ")" << std::endl;
-	}
 
 	ShadowMap shadowMap(shadowMapWidth, shadowMapHeight);
 
@@ -897,17 +878,16 @@ int main(void)
 
 		if (playAnimation) {
 			time += deltaTime * playbackSpeed;
-			if (updateMirror) {
-				mirror.updateLight();
-
-				addMonsterProxyToMirror(mirror, monsterModelMatrix);
-				mirror.buildBVH();
-				mirror.updateReflection(eye_center);
-				updateMirror=false;
-			}
 			monster.update(time);
+			if (updateMirror) {
+				mirror.modelTriangles.clear();
+				monster.buildRayTracingGeometry(monsterModelMatrix,mirror.modelTriangles);
+				mirror.buildBVH();
+				mirror.updateLight();
+				mirror.updateReflection(eye_center);
+				//updateMirror=false;
+			}
 		}
-
 
 		shadowMap.initialize();
 		shadowMap.renderShadow(corridors.vertexArrayID, corridors.vertexBufferID, corridors.indexBufferID, corridors.combined_indices.size(), corridorModelMatrix, lightSpaceMatrix);
@@ -925,7 +905,6 @@ int main(void)
 		glm::mat4 vp = projectionMatrix * viewMatrix;
 		float currTime= (float)glfwGetTime();
 		corridors.render(vp, corridorModelMatrix, lightSpaceMatrix, shadowMap.texture, mirror.mirrors[0].textureID, currTime);
-	//	spion.render(vp, spionModelMatrix, lightSpaceMatrix, shadowMap.texture, time, lightPosition, lightIntensity);
 		monster.render(vp, monsterModelMatrix, lightSpaceMatrix, shadowMap.texture, time,lightPosition, lightIntensity);
 
 		if (saveDepth) {
@@ -959,7 +938,6 @@ int main(void)
 	// Clean up
 	shadowMap.cleanup();
 	mirror.cleanup();
-//	spion.cleanup();
 	monster.cleanup();
 	corridors.cleanup();
 
@@ -996,7 +974,7 @@ static void key_callback(GLFWwindow *window, int key, int scancode, int action, 
 		(action == GLFW_REPEAT || action == GLFW_PRESS))
 		viewAzimuth += 1.0f;
 
-	if (action== GLFW_PRESS) updateMirror=true;
+	if (action== GLFW_KEY_U) updateMirror=!updateMirror;
 	updateCameraPos();
 	if (key == GLFW_KEY_W && (action == GLFW_REPEAT || action == GLFW_PRESS))
 	{
@@ -1028,7 +1006,6 @@ static void key_callback(GLFWwindow *window, int key, int scancode, int action, 
 */
 	if (key == GLFW_KEY_SPACE && (action == GLFW_REPEAT || action == GLFW_PRESS)){
 		saveDepth = true;
-		updateMirror=false;
 	}
 
 
