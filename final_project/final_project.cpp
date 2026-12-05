@@ -31,7 +31,7 @@ static void key_callback(GLFWwindow *window, int key, int scancode, int action, 
 static void cursor_callback(GLFWwindow *window, double xpos, double ypos);
 
 // OpenGL camera view parameters
-static glm::vec3 eye_center(0.0f, 300.0f, 200.0f);
+static glm::vec3 eye_center(0.0f, 300.0f, 100.0f);
 static glm::vec3 lookat(0.0f, 300.0f, 0.0f);
 static glm::vec3 up(0.0f, 1.0f, 0.0f);
 static float FoV = 45.0f;
@@ -43,7 +43,7 @@ const glm::vec3 wave500(0.0f, 255.0f, 146.0f);
 const glm::vec3 wave600(255.0f, 190.0f, 0.0f);
 const glm::vec3 wave700(205.0f, 0.0f, 0.0f);
 glm::vec3 lightIntensity = 15.0f * (8.0f * wave500 + 15.6f * wave600 + 18.4f * wave700);
-glm::vec3 lightPosition(0.0f, 250.0f, -800.0f);
+glm::vec3 lightPosition(50.0f, 210.0f, 0.0f);
 
 // Animation
 static bool playAnimation = true;
@@ -54,8 +54,8 @@ static glm::vec3 lightUp(0, 1, 0);
 static int shadowMapWidth = 0;
 static int shadowMapHeight = 0;
 
-static float depthFoV = 120.f;
-static float depthNear = 20.f;
+static float depthFoV = 110.f;
+static float depthNear = 1.0f;
 static float depthFar = 1000.f;
 
 // View control
@@ -591,6 +591,7 @@ struct ShadowMap {
 	GLuint texture;
 
 	GLuint shadowModelID;
+	GLuint isAnimatedID;
 	GLuint shadowProgramID;
 	GLuint shadowLightSpaceID;
 	GLuint shadowJointMatrixID;
@@ -627,6 +628,7 @@ struct ShadowMap {
 		);
 
 		shadowModelID = glGetUniformLocation(shadowProgramID, "Model");
+		isAnimatedID = glGetUniformLocation(shadowProgramID, "isAnimated");
 		shadowLightSpaceID = glGetUniformLocation(shadowProgramID, "lightSpaceMatrix");
 		shadowJointMatrixID = glGetUniformLocation(shadowProgramID, "jointMatrix");
 	}
@@ -642,6 +644,7 @@ struct ShadowMap {
 		glUseProgram(shadowProgramID);
 		glUniformMatrix4fv(shadowLightSpaceID, 1, GL_FALSE, &lightSpaceMatrix[0][0]);
 		glUniformMatrix4fv(shadowModelID, 1, GL_FALSE, &modelMatrix[0][0]);
+		glUniform1i(isAnimatedID, false);
 
 		glBindVertexArray(vao);
 		glBindBuffer(GL_ARRAY_BUFFER, vertexBuffer);
@@ -659,6 +662,7 @@ struct ShadowMap {
 		glUseProgram(shadowProgramID);
 		glUniformMatrix4fv(shadowLightSpaceID, 1, GL_FALSE, &lightSpaceMatrix[0][0]);
 		glUniformMatrix4fv(shadowModelID, 1, GL_FALSE, glm::value_ptr(modelMatrix));
+		glUniform1i(isAnimatedID, !model.skinObjects.empty());
 
 		glm::mat4 identity{1.0f};
 		if (!model.skinObjects.empty() && !model.skinObjects[0].jointMatrices.empty()) {
@@ -737,43 +741,6 @@ void updateCameraPos() {
 	eye_center.y = lookat.y + viewDistance * sin(polar);
 	eye_center.z = lookat.z + rCos * sin(azimuth);
 }
-void addMonsterProxyToMirror(RayTracedMirror& mirror, const glm::mat4& modelMatrix) {
-	// Low-poly local bounding box dimensions
-	glm::vec3 minBox(-15.0f, -2.0f, -15.0f);
-	glm::vec3 maxBox(15.0f, 75.0f, 15.0f);
-
-	// Transform the 8 corners of the box into world coordinates
-	glm::vec4 p0 = modelMatrix * glm::vec4(minBox.x, minBox.y, minBox.z, 1.0f);
-	glm::vec4 p1 = modelMatrix * glm::vec4(maxBox.x, minBox.y, minBox.z, 1.0f);
-	glm::vec4 p2 = modelMatrix * glm::vec4(maxBox.x, maxBox.y, minBox.z, 1.0f);
-	glm::vec4 p3 = modelMatrix * glm::vec4(minBox.x, maxBox.y, minBox.z, 1.0f);
-	glm::vec4 p4 = modelMatrix * glm::vec4(minBox.x, minBox.y, maxBox.z, 1.0f);
-	glm::vec4 p5 = modelMatrix * glm::vec4(maxBox.x, minBox.y, maxBox.z, 1.0f);
-	glm::vec4 p6 = modelMatrix * glm::vec4(maxBox.x, maxBox.y, maxBox.z, 1.0f);
-	glm::vec4 p7 = modelMatrix * glm::vec4(minBox.x, maxBox.y, maxBox.z, 1.0f);
-
-	Vec v0(p0.x, p0.y, p0.z), v1(p1.x, p1.y, p1.z), v2(p2.x, p2.y, p2.z), v3(p3.x, p3.y, p3.z);
-	Vec v4(p4.x, p4.y, p4.z), v5(p5.x, p5.y, p5.z), v6(p6.x, p6.y, p6.z), v7(p7.x, p7.y, p7.z);
-
-	// Diffuse material with a solid brown/skin color (no texture index needed)
-	Material proxyMat{ DIFF, Vec(0,0,0), Vec(0.6, 0.5, 0.4), -1 };
-
-	std::vector<Triangle> proxyTriangles;
-	auto addQuad = [&](Vec a, Vec b, Vec c, Vec d) {
-		proxyTriangles.push_back(Triangle(a, b, c, proxyMat));
-		proxyTriangles.push_back(Triangle(a, c, d, proxyMat));
-	};
-
-	// Construct the 6 faces (12 triangles total)
-	addQuad(v0, v1, v2, v3); // Front
-	addQuad(v5, v4, v7, v6); // Back
-	addQuad(v4, v0, v3, v7); // Left
-	addQuad(v1, v5, v6, v2); // Right
-	addQuad(v3, v2, v6, v7); // Top
-	addQuad(v4, v5, v1, v0); // Bottom
-
-	mirror.modelTriangles = proxyTriangles;
-}
 
 int main(void)
 {
@@ -828,9 +795,10 @@ int main(void)
 	Corridor corridors;
 	corridors.initialise(mirror);
 
-	//Monster model
+	// GLTF Models
+	Model flashlight;
+	flashlight.initialize("flashlight");
 	Model monster;
-
 	monster.initialize("monster");
 
 	mirror.initialise();
@@ -864,10 +832,15 @@ int main(void)
 
 		//light view
 		glm::mat4 lightProjection = glm::perspective(glm::radians(depthFoV), (float)shadowMapWidth / shadowMapHeight, depthNear, depthFar);
-		glm::mat4 lightView = glm::lookAt(lightPosition, glm::vec3(0.0f, 0.0f, -300.0f), lightUp);
+		glm::mat4 lightView = glm::lookAt(lightPosition, lightPosition +glm::vec3(0.0f, 0.0f, -100.0f), lightUp);
 		glm::mat4 lightSpaceMatrix = lightProjection * lightView;
 
 		glm::mat4 corridorModelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, 0.0f));
+
+		glm::mat4 flashLightModelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(lightPosition.x, lightPosition.y, lightPosition.z+12.0f));
+	//	flashLightModelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(0,200,-200));
+		flashLightModelMatrix = glm::rotate(flashLightModelMatrix, glm::radians(180.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+		flashLightModelMatrix = scale(flashLightModelMatrix, glm::vec3(5,5,5));
 
 		float monsterScale = 20.0f;
 		float monsterPosY = monster.getModelMinY();
@@ -879,20 +852,21 @@ int main(void)
 		if (playAnimation) {
 			time += deltaTime * playbackSpeed;
 			monster.update(time);
+			flashlight.update(time);
 			if (updateMirror) {
 				mirror.modelTriangles.clear();
 				monster.buildRayTracingGeometry(monsterModelMatrix,mirror.modelTriangles);
+				flashlight.buildRayTracingGeometry(flashLightModelMatrix, mirror.modelTriangles); // Add this line
 				mirror.buildBVH();
 				mirror.updateLight();
 				mirror.updateReflection(eye_center);
-				//updateMirror=false;
 			}
 		}
 
 		shadowMap.initialize();
 		shadowMap.renderShadow(corridors.vertexArrayID, corridors.vertexBufferID, corridors.indexBufferID, corridors.combined_indices.size(), corridorModelMatrix, lightSpaceMatrix);
 		shadowMap.renderModelShadow(monsterModelMatrix, monster,lightSpaceMatrix);
-
+		shadowMap.renderModelShadow(flashLightModelMatrix, flashlight, lightSpaceMatrix);
 
 		// camera view
 		glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -906,6 +880,7 @@ int main(void)
 		float currTime= (float)glfwGetTime();
 		corridors.render(vp, corridorModelMatrix, lightSpaceMatrix, shadowMap.texture, mirror.mirrors[0].textureID, currTime);
 		monster.render(vp, monsterModelMatrix, lightSpaceMatrix, shadowMap.texture, time,lightPosition, lightIntensity);
+		flashlight.render(vp, flashLightModelMatrix, lightSpaceMatrix, shadowMap.texture, time, lightPosition, lightIntensity);
 
 		if (saveDepth) {
 			std::string filename = "depth_camera.png";
@@ -938,6 +913,7 @@ int main(void)
 	// Clean up
 	shadowMap.cleanup();
 	mirror.cleanup();
+	flashlight.cleanup();
 	monster.cleanup();
 	corridors.cleanup();
 
@@ -960,46 +936,56 @@ static void key_callback(GLFWwindow *window, int key, int scancode, int action, 
 
 	if (key == GLFW_KEY_UP &&
 	(action == GLFW_REPEAT || action == GLFW_PRESS))
-		viewPolar = glm::clamp(viewPolar - 1.0f, -80.0f, 80.0f);
+		viewPolar = glm::clamp(viewPolar - 2.0f, -80.0f, 80.0f);
 
 	if (key == GLFW_KEY_DOWN &&
 		(action == GLFW_REPEAT || action == GLFW_PRESS))
-		viewPolar = glm::clamp(viewPolar + 1.0f, -80.0f, 80.0f);
+		viewPolar = glm::clamp(viewPolar + 2.0f, -80.0f, 80.0f);
 
 	if (key == GLFW_KEY_LEFT &&
 		(action == GLFW_REPEAT || action == GLFW_PRESS))
-		viewAzimuth -= 1.0f;
+		viewAzimuth -= 2.0f;
 
 	if (key == GLFW_KEY_RIGHT &&
 		(action == GLFW_REPEAT || action == GLFW_PRESS))
-		viewAzimuth += 1.0f;
+		viewAzimuth += 2.0f;
 
 	if (key== GLFW_KEY_U  && action == GLFW_PRESS) {
 		updateMirror = !updateMirror;
 	}
 	updateCameraPos();
+	// Calculate forward and right vectors based on current view
+	glm::vec3 forward = glm::normalize(lookat - eye_center);
+	forward.y = 0.0f; // Keep movement flat on the floor plane if desired
+	forward = glm::normalize(forward);
+	glm::vec3 right = glm::normalize(glm::cross(forward, up));
+
 	if (key == GLFW_KEY_W && (action == GLFW_REPEAT || action == GLFW_PRESS))
 	{
+		eye_center += forward * lightSpeed;
+		lookat += forward * lightSpeed;
 		lightPosition.z -=lightSpeed;
 	}
 
 	if (key == GLFW_KEY_S && (action == GLFW_REPEAT || action == GLFW_PRESS))
 	{
-		lightPosition.z += lightSpeed;
+		eye_center -= forward * lightSpeed;
+		lookat -= forward * lightSpeed;
+		lightPosition.z +=lightSpeed;
 	}
 
 	if (key == GLFW_KEY_A && (action == GLFW_REPEAT || action == GLFW_PRESS))
 	{
-		lightIntensity.x *= 1.5f;
-		lightIntensity.y *= 1.5f;
-		lightIntensity.z *= 1.5f;
+		eye_center -= right * lightSpeed;
+		lookat -= right * lightSpeed;
+		lightPosition.x -=lightSpeed;
 	}
 
 	if (key == GLFW_KEY_D && (action == GLFW_REPEAT || action == GLFW_PRESS))
 	{
-		lightIntensity.x /= 1.5f;
-		lightIntensity.y /= 1.5f;
-		lightIntensity.z /= 1.5f;
+		eye_center += right * lightSpeed;
+		lookat += right * lightSpeed;
+		lightPosition.x +=lightSpeed;
 	}
 /*
 	eye_center.x = glm::clamp(eye_center.x, -260.0f, 260.0f);

@@ -29,6 +29,9 @@ struct Model {
     GLuint lightPositionID;
     GLuint lightIntensityID;
     GLuint lightSpaceMatrixID;
+    GLuint hasSkinningID;
+    GLuint hasTextureID;
+    GLuint baseColor;
     GLuint textureID;
     GLuint shadowMapID;
     GLuint programID;
