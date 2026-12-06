@@ -12,6 +12,7 @@ uniform sampler2D textureSampler;
 uniform sampler2D shadowMap;
 uniform vec3 lightPosition;
 uniform vec3 lightIntensity;
+uniform vec3 spotlightDir;
 //for flcikering effect
 uniform float u_time;
 //for mirror
@@ -28,7 +29,6 @@ void main()
     float r = length(lightD);
     vec3 L = normalize(lightD);
     //spotlight
-    vec3 spotlightDir = vec3(0.0, 0.0, -1.0); // direction of the light
     float angle = dot(L, -spotlightDir); //angle betwzen light ray and spotlightDir
     float innerCutoff = cos(radians(30.0));
     float outerCutoff = cos(radians(45.0));

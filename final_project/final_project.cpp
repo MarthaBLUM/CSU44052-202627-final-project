@@ -197,6 +197,7 @@ struct Corridor {
 	GLuint modelMatrixID;
 	GLuint lightPositionID;
 	GLuint lightIntensityID;
+	GLuint spotlightDirID;
 	GLuint lightSpaceMatrixID;
 	GLuint shadowMapID;
 	GLuint programID;
@@ -571,13 +572,14 @@ struct Corridor {
 		textureSamplerID = glGetUniformLocation(programID, "textureSampler");
 		lightPositionID = glGetUniformLocation(programID, "lightPosition");
 		lightIntensityID = glGetUniformLocation(programID, "lightIntensity");
+		spotlightDirID = glGetUniformLocation(programID, "spotlightDir");
 		lightSpaceMatrixID = glGetUniformLocation(programID, "lightSpaceMatrix");
 		shadowMapID = glGetUniformLocation(programID, "shadowMap");
 		timeLocationID = glGetUniformLocation(programID, "u_time");
 		isMirrorID = glGetUniformLocation(programID, "isMirror");
 	}
 
-	void render(glm::mat4 cameraMatrix, glm::mat4 modelMatrix, glm::mat4 lightSpaceMatrix, GLuint shadowMapTexture, GLuint mirrorTextureID, float time) {
+	void render(glm::mat4 cameraMatrix, glm::mat4 modelMatrix, glm::mat4 lightSpaceMatrix, GLuint shadowMapTexture, GLuint mirrorTextureID, float time, glm::vec3 spotlightDir) {
 		glUseProgram(programID);
 
 		glBindVertexArray(vertexArrayID);
@@ -606,6 +608,7 @@ struct Corridor {
 		// Set light data
 		glUniform3fv(lightPositionID, 1, &lightPosition[0]);
 		glUniform3fv(lightIntensityID, 1, &lightIntensity[0]);
+		glUniform3fv(spotlightDirID, 1, &spotlightDir[0]);
 		glUniformMatrix4fv(lightSpaceMatrixID, 1, GL_FALSE, &lightSpaceMatrix[0][0]);
 		glActiveTexture(GL_TEXTURE1);
 		glBindTexture(GL_TEXTURE_2D, shadowMapTexture);
@@ -925,7 +928,7 @@ int main(void)
 
 		glm::mat4 flashLightModelMatrix = glm::translate(glm::mat4(1.0f), lightPosition - lightDir * 10.0f);
 		flashLightModelMatrix = glm::rotate(flashLightModelMatrix, glm::radians(-90.0f-viewAzimuth), glm::vec3(0.0f, 1.0f, 0.0f));
-		flashLightModelMatrix = scale(flashLightModelMatrix, glm::vec3(5,5,5));
+		flashLightModelMatrix = scale(flashLightModelMatrix, glm::vec3(4,4,4));
 
 		float monsterScale = 20.0f;
 		float monsterPosY = monster.getModelMinY();
@@ -943,8 +946,6 @@ int main(void)
 			}
 		}
 
-
-
 		shadowMap.initialize();
 		shadowMap.renderShadow(corridors.vertexArrayID, corridors.vertexBufferID, corridors.indexBufferID, corridors.combined_indices.size(), corridorModelMatrix, lightSpaceMatrix);
 		shadowMap.renderModelShadow(monsterModelMatrix, monster,lightSpaceMatrix);
@@ -960,7 +961,7 @@ int main(void)
 
 		glm::mat4 vp = projectionMatrix * viewMatrix;
 		float currTime= (float)glfwGetTime();
-		corridors.render(vp, corridorModelMatrix, lightSpaceMatrix, shadowMap.texture, mirror.mirrors[0].textureID, currTime);
+		corridors.render(vp, corridorModelMatrix, lightSpaceMatrix, shadowMap.texture, mirror.mirrors[0].textureID, currTime, lightDir);
 		flashlight.render(vp, flashLightModelMatrix, lightSpaceMatrix, shadowMap.texture, time, lightPosition, lightIntensity);
 
 		if (monsterActive){
@@ -1053,16 +1054,16 @@ static void key_callback(GLFWwindow *window, int key, int scancode, int action, 
 	updateCameraPos();
 	float azimuthRad = glm::radians(viewAzimuth);
 	float lightOffsetDistance = 50.0f; // Distance of the light/flashlight in front of the player
-	lightPosition.x = lookat.x + lightOffsetDistance * cos(azimuthRad);
-	lightPosition.z = lookat.z + lightOffsetDistance * sin(azimuthRad);
+	lightPosition.x = lookat.x - lightOffsetDistance * cos(azimuthRad);
+	lightPosition.z = lookat.z - lightOffsetDistance * sin(azimuthRad);
 	lightPosition.y = lookat.y + 10.0f;
-
+//	lightPosition = lookat + glm::vec3(0.0f, 10.0f, 0.0f);
 	// Calculate forward and right vectors based on current view
 	glm::vec3 forward = glm::normalize(lookat - eye_center);
 	forward.y = 0.0f;
 	forward = glm::normalize(forward);
 	glm::vec3 right = glm::normalize(glm::cross(forward, up));
-
+	lightPosition = lookat + forward * 20.0f + glm::vec3(0.0f, 10.0f, 0.0f);
 	if (key == GLFW_KEY_W && (action == GLFW_REPEAT || action == GLFW_PRESS))
 	{
 		eye_center += forward * lightSpeed;
