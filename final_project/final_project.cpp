@@ -107,8 +107,8 @@ void calculateNormal(const GLfloat p1[3], const GLfloat p2[3], const GLfloat p3[
 	}
 }
 
-void loadNormalBuffer(const GLfloat vertex_buffer[], int vertex_size, GLfloat normal_buffer[]) {
-	for (int i = 0; i < vertex_size; i+=4*3) {
+void loadNormalBuffer(const std::vector<GLfloat>& vertex_buffer, std::vector<GLfloat>& normal_buffer) {
+	for (int i = 0; i < vertex_buffer.size(); i+=4*3) {
 		GLfloat normal[3];
 		calculateNormal(&vertex_buffer[i],&vertex_buffer[i+3],&vertex_buffer[i+6], normal);
 		for (int j=0;j<4;j++) { //go though every vertice opf the face
@@ -207,8 +207,16 @@ struct Corridor {
 	GLuint timeLocationID;
 	GLuint isMirrorID;
 
-	const double CORRIDOR_WIDTH= 500.0f;
-	const double WALL_WIDTH= 500.0f;
+	struct CorridorSegment {
+		glm::vec3 position;
+		float angleDegrees = 0.0f;
+		size_t firstVertex;
+		size_t vertexCount;
+
+		size_t firstCollider;
+		size_t colliderCount;
+		bool hasMirror = false;
+	};
 
 	Material wallMaterial{ DIFF, Vec(0,0,0), Vec(1, 1, 1), 0 };
 	Material floorMaterial{ DIFF, Vec(0,0,0), Vec(1, 1, 1), 1 };
@@ -225,14 +233,49 @@ struct Corridor {
 	};
 	CorridorPathState pathState;
 	std::vector<WallCollider> wallColliders;
+	std::vector<CorridorSegment> segments;
+	static constexpr int SEGMENT_COUNT = 5;
+	static constexpr float SEGMENT_LENGTH= 500.0f;
 
 	bool needMoreCorridor() {
 		float distance=glm::distance(glm::vec2(eye_center.x, eye_center.z),
 			glm::vec2(pathState.pos.x, pathState.pos.z));
-		return distance<900.0f;
+		// TODO REMOVE DEBUG
+		std::cout << "Camera: " << eye_center.x << ", " << eye_center.z
+			  << " | Corridor endpoint: " << pathState.pos.x << ", "
+			  << pathState.pos.z
+			  << " | Distance: " << distance << std::endl;
+		// END DEBUG
+		return distance<1400.0f;
+	}
+	void createInitialSegments(RayTracedMirror& mirror){
+		segments.clear();
+		wallColliders.clear();
+
+		pathState.pos = glm::vec3(0.0f, 0.0f, 300.0f);
+		pathState.angleDegrees = 0.0f;
+
+		for (int i = 0; i < SEGMENT_COUNT; ++i){
+			CorridorSegment segment;
+
+			segment.position = pathState.pos;
+			segment.firstVertex = vertex_buffer_data.size() / 3;
+			segment.firstCollider = wallColliders.size();
+
+			//TODO ADD MIRROR AND TURNING
+			addCorridorSegment(segment, 0.0f);
+
+			segment.vertexCount = vertex_buffer_data.size() / 3 - segment.firstVertex;
+			segment.colliderCount = wallColliders.size() - segment.firstCollider;
+			segments.push_back(segment);
+			// Next segment is directly in front of this one.
+			pathState.pos.z -= SEGMENT_LENGTH;
+		}
+		mirror.setMirrors(mirrors);
+		mirror.setTriangles(getRayTracePlanes());
 	}
 	void generateEndlessPath(int segmentCount, RayTracedMirror& mirror) {
-		for (int i = 0; i < segmentCount; ++i) {
+	/*	for (int i = 0; i < segmentCount; ++i) {
 	        bool addMirror = (rand() % 2 != 0);
 	    	float angleChange =0.0f;
 	    	if (i > 0 && (rand() % 5 == 0)) {// Randomly turn left or right
@@ -243,43 +286,52 @@ struct Corridor {
 	    	float rad = glm::radians(pathState.angleDegrees);
 	    	pathState.pos.x += sin(rad) * WALL_WIDTH;
 	    	pathState.pos.z -= cos(rad) * WALL_WIDTH;
-	    }
+	    }*/
 	}
 	void uploadBuffersToGPU() {
-    combined_indices.clear();
-    combined_indices.insert(combined_indices.end(), floor_indices.begin(), floor_indices.end());
-    combined_indices.insert(combined_indices.end(), ceiling_indices.begin(), ceiling_indices.end());
-    combined_indices.insert(combined_indices.end(), wall_indices.begin(), wall_indices.end());
-    combined_indices.insert(combined_indices.end(), mirror_indices.begin(), mirror_indices.end());
+		glBindVertexArray(vertexArrayID);
+	    combined_indices.clear();
+	    combined_indices.insert(combined_indices.end(), floor_indices.begin(), floor_indices.end());
+	    combined_indices.insert(combined_indices.end(), ceiling_indices.begin(), ceiling_indices.end());
+	    combined_indices.insert(combined_indices.end(), wall_indices.begin(), wall_indices.end());
+	  //  combined_indices.insert(combined_indices.end(), mirror_indices.begin(), mirror_indices.end());
 
-    normal_buffer_data.resize(vertex_buffer_data.size());
-    loadNormalBuffer(vertex_buffer_data.data(), vertex_buffer_data.size(), normal_buffer_data.data());
+	    normal_buffer_data.resize(vertex_buffer_data.size());
+	    loadNormalBuffer(vertex_buffer_data, normal_buffer_data);
 
-    glBindBuffer(GL_ARRAY_BUFFER, vertexBufferID);
-    glBufferData(GL_ARRAY_BUFFER, vertex_buffer_data.size() * sizeof(GLfloat), vertex_buffer_data.data(), GL_STATIC_DRAW);
+	    glBindBuffer(GL_ARRAY_BUFFER, vertexBufferID);
+	    glBufferData(GL_ARRAY_BUFFER, vertex_buffer_data.size() * sizeof(GLfloat), vertex_buffer_data.data(), GL_STATIC_DRAW);
 
-    glBindBuffer(GL_ARRAY_BUFFER, uvBufferID);
-    glBufferData(GL_ARRAY_BUFFER, uv_buffer_data.size() * sizeof(GLfloat), uv_buffer_data.data(), GL_STATIC_DRAW);
+	    glBindBuffer(GL_ARRAY_BUFFER, uvBufferID);
+	    glBufferData(GL_ARRAY_BUFFER, uv_buffer_data.size() * sizeof(GLfloat), uv_buffer_data.data(), GL_STATIC_DRAW);
 
-    glBindBuffer(GL_ARRAY_BUFFER, colorBufferID);
-    glBufferData(GL_ARRAY_BUFFER, color_buffer_data.size() * sizeof(GLfloat), color_buffer_data.data(), GL_STATIC_DRAW);
+	    glBindBuffer(GL_ARRAY_BUFFER, colorBufferID);
+	    glBufferData(GL_ARRAY_BUFFER, color_buffer_data.size() * sizeof(GLfloat), color_buffer_data.data(), GL_STATIC_DRAW);
 
-    glBindBuffer(GL_ARRAY_BUFFER, normalBufferID);
-    glBufferData(GL_ARRAY_BUFFER, normal_buffer_data.size() * sizeof(GLfloat), normal_buffer_data.data(), GL_STATIC_DRAW);
+	    glBindBuffer(GL_ARRAY_BUFFER, normalBufferID);
+	    glBufferData(GL_ARRAY_BUFFER, normal_buffer_data.size() * sizeof(GLfloat), normal_buffer_data.data(), GL_STATIC_DRAW);
 
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBufferID);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, combined_indices.size() * sizeof(GLuint), combined_indices.data(), GL_STATIC_DRAW);
+	    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBufferID);
+	    glBufferData(GL_ELEMENT_ARRAY_BUFFER, combined_indices.size() * sizeof(GLuint), combined_indices.data(), GL_STATIC_DRAW);
 
-    // Mirror buffers
-    glBindBuffer(GL_ARRAY_BUFFER, mirrorVertexBufferID);
-    glBufferData(GL_ARRAY_BUFFER, mirror_vertex_buffer_data.size() * sizeof(GLfloat), mirror_vertex_buffer_data.data(), GL_STATIC_DRAW);
+	    // Mirror buffers
+	    glBindBuffer(GL_ARRAY_BUFFER, mirrorVertexBufferID);
+	    glBufferData(GL_ARRAY_BUFFER, mirror_vertex_buffer_data.size() * sizeof(GLfloat), mirror_vertex_buffer_data.data(), GL_STATIC_DRAW);
 
-    glBindBuffer(GL_ARRAY_BUFFER, mirrorUvBufferID);
-    glBufferData(GL_ARRAY_BUFFER, mirror_uv_buffer_data.size() * sizeof(GLfloat), mirror_uv_buffer_data.data(), GL_STATIC_DRAW);
+	    glBindBuffer(GL_ARRAY_BUFFER, mirrorUvBufferID);
+	    glBufferData(GL_ARRAY_BUFFER, mirror_uv_buffer_data.size() * sizeof(GLfloat), mirror_uv_buffer_data.data(), GL_STATIC_DRAW);
 
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mirrorIndexBufferID);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, mirror_indices.size() * sizeof(GLuint), mirror_indices.data(), GL_STATIC_DRAW);
-}
+	    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mirrorIndexBufferID);
+	    glBufferData(GL_ELEMENT_ARRAY_BUFFER, mirror_indices.size() * sizeof(GLuint), mirror_indices.data(), GL_STATIC_DRAW);
+		// Unbind VAO after all updates
+		glBindVertexArray(0);
+
+		GLenum err = glGetError();
+		if (err != GL_NO_ERROR) {
+			std::cerr << "Buffer upload OpenGL error: "
+					  << err << std::endl;
+		}
+	}
 
 	void addMirror(std::vector<GLfloat> mirrorVertices) {
 		unsigned int mirrorBaseIndex = mirror_vertex_buffer_data.size() / 3;
@@ -339,24 +391,45 @@ struct Corridor {
 		uv_buffer_data.insert(uv_buffer_data.end(), quadUV.begin(), quadUV.end());
 	}
 
-	void addCorridorSegment(const glm::vec3& segmentPos, float angleDegrees, bool hasMirror, float angleChange) {
-		float halfWidth = CORRIDOR_WIDTH / 2.0f;
-		float halfLength = WALL_WIDTH / 2.0f;
-		glm::mat4 transform = glm::translate(glm::mat4(1.0f), segmentPos);
-		transform = glm::rotate(transform, glm::radians(angleDegrees), glm::vec3(0.0f, 1.0f, 0.0f));
+	void addCorridorSegment(const CorridorSegment segment, float angleChange) {
+		float halfWidth = SEGMENT_LENGTH / 2.0f;
+		/*std::vector<GLfloat> vertex_buffer_data {
+			// FLOOR
+			WIDTH/2.0f, FLOOR_Y, -WIDTH/2.0f, -WIDTH/2.0f, FLOOR_Y, -WIDTH/2.0f,
+			-WIDTH/2.0f, FLOOR_Y, WIDTH/2.0f, WIDTH/2.0f, FLOOR_Y, WIDTH/2.0f,
+			// CEILING
+			-WIDTH/2.0f, CEILING_Y, -WIDTH/2.0f, WIDTH/2.0f, CEILING_Y, -WIDTH/2.0f,
+			WIDTH/2.0f, CEILING_Y, WIDTH/2.0f, -WIDTH/2.0f, CEILING_Y, WIDTH/2.0f,
+			// LEFT WALL
+			-WIDTH/2.0f, FLOOR_Y, WIDTH/2.0f, -WIDTH/2.0f, FLOOR_Y, -WIDTH/2.0f,
+			-WIDTH/2.0f, CEILING_Y, -WIDTH/2.0f, -WIDTH/2.0f, CEILING_Y, WIDTH/2.0f,
+			// RIGHT WALL
+			WIDTH/2.0f, FLOOR_Y, -WIDTH/2.0f, WIDTH/2.0f, FLOOR_Y, WIDTH/2.0f,
+			WIDTH/2.0f, CEILING_Y, WIDTH/2.0f, WIDTH/2.0f, CEILING_Y, -WIDTH/2.0f,
+		};*/
+		glm::mat4 segmentModel = glm::translate(glm::mat4(1.0f), segment.position);
+		segmentModel = glm::rotate(segmentModel, glm::radians(segment.angleDegrees), glm::vec3(0.0f, 1.0f, 0.0f));
+
+		std::vector<GLuint> index_buffer_data {
+			//room
+			0, 1, 2, 0, 2, 3,
+			4, 5, 6, 4, 6, 7,
+			8, 9, 10, 8, 10, 11,
+			12, 13, 14, 12, 14, 15,
+		};
 		auto t = [&](const glm::vec3& v) {
-			return glm::vec3(transform * glm::vec4(v, 1.0f));
+			return glm::vec3(segmentModel * glm::vec4(v, 1.0f));
 		};
 		// Local bounding corners for a straight segment centered around origin along Z
-		glm::vec3 localFloorBL = t(glm::vec3(halfWidth, FLOOR_Y, -halfLength));
-		glm::vec3 localFloorBR = t(glm::vec3( -halfWidth, FLOOR_Y, -halfLength));
-		glm::vec3 localFloorTR = t(glm::vec3(-halfWidth, FLOOR_Y,  halfLength));
-		glm::vec3 localFloorTL = t(glm::vec3( halfWidth, FLOOR_Y,  halfLength));
+		glm::vec3 localFloorBL = t(glm::vec3(halfWidth, FLOOR_Y, -halfWidth));
+		glm::vec3 localFloorBR = t(glm::vec3( -halfWidth, FLOOR_Y, -halfWidth));
+		glm::vec3 localFloorTR = t(glm::vec3(-halfWidth, FLOOR_Y,  halfWidth));
+		glm::vec3 localFloorTL = t(glm::vec3( halfWidth, FLOOR_Y,  halfWidth));
 
-		glm::vec3 localCeilBL = t(glm::vec3( -halfWidth, CEILING_Y, -halfLength));
-		glm::vec3 localCeilBR = t(glm::vec3(halfWidth, CEILING_Y, -halfLength));
-		glm::vec3 localCeilTR = t(glm::vec3(halfWidth, CEILING_Y,  halfLength));
-		glm::vec3 localCeilTL = t(glm::vec3( -halfWidth, CEILING_Y,  halfLength));
+		glm::vec3 localCeilBL = t(glm::vec3( -halfWidth, CEILING_Y, -halfWidth));
+		glm::vec3 localCeilBR = t(glm::vec3(halfWidth, CEILING_Y, -halfWidth));
+		glm::vec3 localCeilTR = t(glm::vec3(halfWidth, CEILING_Y,  halfWidth));
+		glm::vec3 localCeilTL = t(glm::vec3( -halfWidth, CEILING_Y,  halfWidth));
 
 		addSection(localFloorBL, localFloorBR, localFloorTR, localFloorTL, FLOOR);
 		addSection(localCeilBL, localCeilBR, localCeilTR, localCeilTL, CEILING);
@@ -373,7 +446,7 @@ struct Corridor {
 			//add back wall
 			addSection(localFloorBR, localFloorBL, localCeilBR, localCeilBL, WALL);
 		}
-		if (hasMirror) {
+		if (segment.hasMirror) {
 			std::vector<GLfloat> mirrorVertices;
 			if (angleChange==0.0f){
 				float mirrorX, mirrorZL, mirrorZR;
@@ -402,6 +475,43 @@ struct Corridor {
 		}
 	}
 
+	void recycleSegments () {
+		bool changed=false;
+		float farthestZ = segments[0].position.z;
+		for (const auto& segment: segments) {
+			farthestZ = std::min(farthestZ, segment.position.z);
+		}
+		for (auto& segment : segments) {
+			if (eye_center.z < segment.position.z - SEGMENT_LENGTH / 2.0f) {
+				// Move it to the front of the corridor
+				farthestZ -=SEGMENT_LENGTH;
+				float movementZ =farthestZ- segment.position.z ;
+				segment.position.z = farthestZ;
+
+				for (size_t i = 0; i < segment.vertexCount; ++i){
+					size_t vertexIndex = segment.firstVertex + i;
+					vertex_buffer_data[vertexIndex * 3 + 2] += movementZ;
+				}
+
+				// Move the wall collision lines
+				for (size_t i = 0; i < segment.colliderCount; ++i){
+					size_t colliderIndex = segment.firstCollider + i;
+					wallColliders[colliderIndex].a.y += movementZ;
+					wallColliders[colliderIndex].b.y += movementZ;
+				}
+				changed=true;
+				//TODO REMOVE DEBUG
+				std::cout << "RECYCLED SEGMENT TO Z = "
+					  << farthestZ << std::endl;
+				//END DEBUG
+			}
+		}
+		pathState.pos.z = farthestZ-SEGMENT_LENGTH;
+		if (changed) {
+			std::cout << "New corridor endpoint: "
+					  << pathState.pos.z << std::endl;
+		}
+	}
 	std::vector<Triangle> getRayTracePlanes() const {
         std::vector<Triangle> triangles;
         for (int i = 0; i < vertex_buffer_data.size() / 12; i++) {
@@ -458,7 +568,8 @@ struct Corridor {
 		glGenBuffers(1, &mirrorUvBufferID);
 		glGenBuffers(1, &mirrorIndexBufferID);
 
-		generateEndlessPath(5, mirror);
+		createInitialSegments(mirror);
+	//	generateEndlessPath(5, mirror);
 
 		// Set up mirror data and BVH
 		mirror.setMirrors(mirrors);
@@ -885,6 +996,20 @@ int main(void)
 		glm::mat4 lightView = glm::lookAt(lightPosition, lightPosition +lightDir, lightUp);
 		glm::mat4 lightSpaceMatrix = lightProjection * lightView;
 
+		if (corridors.needMoreCorridor()) {
+			//TODO REMOVE  DEBUG
+			std::cout << "RECYCLING CORRIDOR SEGMENT!" << std::endl;
+
+			corridors.recycleSegments();
+			// Upload the repositioned vertices
+			corridors.uploadBuffersToGPU();
+
+			// Update ray-tracing geometry to match the new positions
+			mirror.setMirrors(corridors.mirrors);
+			mirror.setTriangles(corridors.getRayTracePlanes());
+			updateMirror = true;
+		}
+
 		glm::mat4 corridorModelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, 0.0f));
 
 		glm::mat4 flashLightModelMatrix = glm::translate(glm::mat4(1.0f), lightPosition - lightDir * 10.0f);
@@ -944,6 +1069,7 @@ int main(void)
 			mirror.buildBVH();
 			mirror.updateLight();
 			mirror.updateReflection(eye_center);
+			updateMirror=false;
 		}
 		if (saveDepth) {
 			std::string filename = "depth_camera.png";
