@@ -763,7 +763,7 @@ struct ShadowMap {
 	}
 };
 
-
+// Camera & collision
 void updateCameraPos() {
 	float azimuth = glm::radians(viewAzimuth);
 	float polar = glm::radians(viewPolar);
@@ -808,6 +808,20 @@ glm::vec3 resolveCameraCollision(glm::vec3 position, const Corridor& corridor) {
 	}
 	position.x = pos.x; position.z = pos.y;
 	return position;
+}
+struct ModelCollider {
+	glm::vec2 center;  // X and Z position
+	float radius;
+};
+
+std::vector<ModelCollider> modelColliders;
+bool collidesWithModels(const glm::vec3& playerPosition, float playerRadius = 25.0f){
+	glm::vec2 playerXZ(playerPosition.x, playerPosition.z);
+	for (const ModelCollider& collider : modelColliders){
+		float distance = glm::distance(playerXZ, collider.center);
+		if (distance < playerRadius + collider.radius) return true;
+	}
+	return false;
 }
 
 int main(void)
@@ -924,14 +938,18 @@ int main(void)
 		monsterModelMatrix = glm::rotate(monsterModelMatrix, glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
 		monsterModelMatrix = scale(monsterModelMatrix, glm::vec3(monsterScale, monsterScale, monsterScale));
 
+		modelColliders.clear();
 		float distToMonster = glm::distance(eye_center, glm::vec3(0.0f, monsterPosY, -300.0f));
 
-		if (monsterActive && distToMonster < triggerDistance) {
+		if (monsterActive) {
+			modelColliders.push_back({glm::vec2(0.0f, -300.0f), 100.0f});
+		}
+	/*	if (monsterActive && distToMonster < triggerDistance) {
 			monsterAnimTimer += deltaTime;
 			if (monsterAnimTimer >= monsterMaxAnimDuration) {
 				monsterActive = false; // Stop updating and rendering the alien
 			}
-		}
+		}*/
 
 		shadowMap.initialize();
 		shadowMap.renderShadow(corridors.vertexArrayID, corridors.vertexBufferID, corridors.indexBufferID, corridors.combined_indices.size(), corridorModelMatrix, lightSpaceMatrix);
@@ -1012,9 +1030,11 @@ void moveCamera(glm::vec3 movement) {
 	glm::vec3 proposedPosition = eye_center + movement;
 	glm::vec3 correctedPosition = resolveCameraCollision(proposedPosition, *activeCorridor);
 	glm::vec3 actualMovement = correctedPosition - eye_center;
-	eye_center = correctedPosition;
-	lookat += actualMovement;
-	lightPosition += actualMovement;
+	if (!collidesWithModels(correctedPosition)) {
+		eye_center = correctedPosition;
+		lookat += actualMovement;
+		lightPosition += actualMovement;
+	}
 }
 static void key_callback(GLFWwindow *window, int key, int scancode, int action, int mode)
 {
