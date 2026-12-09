@@ -37,7 +37,7 @@ static glm::vec3 lookat(0.0f, 300.0f, 0.0f);
 static glm::vec3 up(0.0f, 1.0f, 0.0f);
 static float FoV = 45.0f;
 static float zNear = 1.0f;
-static float zFar = 1500.0f;
+static float zFar = 10000.0f;
 
 // Lighting control
 const glm::vec3 wave500(0.0f, 255.0f, 146.0f);
@@ -223,23 +223,26 @@ struct Corridor {
 		glm::vec2 a; // X,Z
 		glm::vec2 b; // X,Z
 	};
-
+	CorridorPathState pathState;
 	std::vector<WallCollider> wallColliders;
 
+	bool needMoreCorridor() {
+		float distance=glm::distance(glm::vec2(eye_center.x, eye_center.z),
+			glm::vec2(pathState.pos.x, pathState.pos.z));
+		return distance<900.0f;
+	}
 	void generateEndlessPath(int segmentCount, RayTracedMirror& mirror) {
-	    CorridorPathState state;
-
-	    for (int i = 0; i < segmentCount; ++i) {
+		for (int i = 0; i < segmentCount; ++i) {
 	        bool addMirror = (rand() % 2 != 0);
 	    	float angleChange =0.0f;
 	    	if (i > 0 && (rand() % 5 == 0)) {// Randomly turn left or right
 	    		angleChange =  (rand() % 2 == 0) ? 90.0f : -90.0f;
 	    	}
-	    	state.angleDegrees+=angleChange;
-	        addCorridorSegment(state.pos, state.angleDegrees, addMirror, angleChange);
-	    	float rad = glm::radians(state.angleDegrees);
-	    	state.pos.x += sin(rad) * WALL_WIDTH;
-	    	state.pos.z -= cos(rad) * WALL_WIDTH;
+	    	pathState.angleDegrees+=angleChange;
+	        addCorridorSegment(pathState.pos, pathState.angleDegrees, addMirror, angleChange);
+	    	float rad = glm::radians(pathState.angleDegrees);
+	    	pathState.pos.x += sin(rad) * WALL_WIDTH;
+	    	pathState.pos.z -= cos(rad) * WALL_WIDTH;
 	    }
 	}
 	void uploadBuffersToGPU() {
@@ -268,15 +271,12 @@ struct Corridor {
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, combined_indices.size() * sizeof(GLuint), combined_indices.data(), GL_STATIC_DRAW);
 
     // Mirror buffers
-    glGenBuffers(1, &mirrorVertexBufferID);
     glBindBuffer(GL_ARRAY_BUFFER, mirrorVertexBufferID);
     glBufferData(GL_ARRAY_BUFFER, mirror_vertex_buffer_data.size() * sizeof(GLfloat), mirror_vertex_buffer_data.data(), GL_STATIC_DRAW);
 
-    glGenBuffers(1, &mirrorUvBufferID);
     glBindBuffer(GL_ARRAY_BUFFER, mirrorUvBufferID);
     glBufferData(GL_ARRAY_BUFFER, mirror_uv_buffer_data.size() * sizeof(GLfloat), mirror_uv_buffer_data.data(), GL_STATIC_DRAW);
 
-    glGenBuffers(1, &mirrorIndexBufferID);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mirrorIndexBufferID);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, mirror_indices.size() * sizeof(GLuint), mirror_indices.data(), GL_STATIC_DRAW);
 }
@@ -464,46 +464,6 @@ struct Corridor {
 		mirror.setMirrors(mirrors);
 		mirror.setTriangles(getRayTracePlanes());
 		uploadBuffersToGPU();
-
-		// Create a vertex array object
-		glGenVertexArrays(1, &vertexArrayID);
-		glBindVertexArray(vertexArrayID);
-
-		glGenBuffers(1, &vertexBufferID);
-		glBindBuffer(GL_ARRAY_BUFFER, vertexBufferID);
-		glBufferData(GL_ARRAY_BUFFER, vertex_buffer_data.size() * sizeof(GLfloat), vertex_buffer_data.data(), GL_STATIC_DRAW);
-
-		glGenBuffers(1, &uvBufferID);
-		glBindBuffer(GL_ARRAY_BUFFER, uvBufferID);
-		glBufferData(GL_ARRAY_BUFFER, uv_buffer_data.size() * sizeof(GLfloat), uv_buffer_data.data(), GL_STATIC_DRAW);
-
-		glGenBuffers(1, &colorBufferID);
-		glBindBuffer(GL_ARRAY_BUFFER, colorBufferID);
-		glBufferData(GL_ARRAY_BUFFER, color_buffer_data.size() * sizeof(GLfloat), color_buffer_data.data(), GL_STATIC_DRAW);
-
-		// Create a vertex buffer object to store the vertex normals
-		normal_buffer_data.resize(vertex_buffer_data.size());
-		loadNormalBuffer(vertex_buffer_data.data(), vertex_buffer_data.size(), normal_buffer_data.data());
-
-		glGenBuffers(1, &normalBufferID);
-		glBindBuffer(GL_ARRAY_BUFFER, normalBufferID);
-		glBufferData(GL_ARRAY_BUFFER, normal_buffer_data.size()*sizeof(GLfloat), normal_buffer_data.data(), GL_STATIC_DRAW);
-
-		glGenBuffers(1, &indexBufferID);
-		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBufferID);
-		glBufferData(GL_ELEMENT_ARRAY_BUFFER, combined_indices.size()* sizeof(GLuint), combined_indices.data(), GL_STATIC_DRAW);
-
-		glGenBuffers(1, &mirrorVertexBufferID);
-		glBindBuffer(GL_ARRAY_BUFFER, mirrorVertexBufferID);
-		glBufferData(GL_ARRAY_BUFFER, mirror_vertex_buffer_data.size() * sizeof(GLfloat), mirror_vertex_buffer_data.data(), GL_STATIC_DRAW);
-
-		glGenBuffers(1, &mirrorUvBufferID);
-		glBindBuffer(GL_ARRAY_BUFFER, mirrorUvBufferID);
-		glBufferData(GL_ARRAY_BUFFER, mirror_uv_buffer_data.size() * sizeof(GLfloat), mirror_uv_buffer_data.data(), GL_STATIC_DRAW);
-
-		glGenBuffers(1, &mirrorIndexBufferID);
-		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mirrorIndexBufferID);
-		glBufferData(GL_ELEMENT_ARRAY_BUFFER, mirror_indices.size() * sizeof(GLuint), mirror_indices.data(), GL_STATIC_DRAW);
 
 		// Create and compile our GLSL program from the shaders
 		programID = LoadShadersFromFile("../final_project/box.vert", "../final_project/box.frag");
