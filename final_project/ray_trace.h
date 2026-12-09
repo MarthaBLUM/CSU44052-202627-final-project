@@ -157,7 +157,7 @@ struct RayTracedMirror {
 
 	int buildBVHRecursive(int start, int end);
 	void buildBVH();
-	bool intersectBVH(const Ray& ray, double& closestT, int& hitID,int& hitType, double& outU, double& outV);
+	bool intersectBVH(const Ray& ray, double& closestT, int& hitID,int& hitType, double& outU, double& outV) const;
 
 	//------- Setters -------//
 	void setMirrors(const std::vector<Mirror>& newMirrors) {mirrors=newMirrors;}
@@ -193,6 +193,7 @@ struct RayTracedMirror {
     	for (Mirror& m : mirrors)
 		 glDeleteTextures(1, &m.textureID);
     }
+	bool collidesAlongSegment(const glm::vec3& from, const glm::vec3& to, float radius=25.0f) const ;
 };
 void addMeshToRayTracer(
 	const std::vector<float>& positions,

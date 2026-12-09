@@ -489,7 +489,7 @@ int RayTracedMirror::buildBVHRecursive(int start, int end){
     return nodeIndex;
 }
 
-bool RayTracedMirror::intersectBVH(const Ray& ray,double& closestT,int& hitID,int& hitType,double& outU, double& outV){
+bool RayTracedMirror::intersectBVH(const Ray& ray,double& closestT,int& hitID,int& hitType,double& outU, double& outV)const{
     if (bvhNodes.empty())return false;
     bool hit = false;
 
@@ -534,4 +534,20 @@ bool RayTracedMirror::intersectBVH(const Ray& ray,double& closestT,int& hitID,in
         }
     }
     return hit;
+}
+
+// Returns true if moving from `from` to `to` (plus `radius` clearance) hits geometry
+	bool RayTracedMirror::collidesAlongSegment(const glm::vec3& from, const glm::vec3& to, float radius) const {
+    glm::vec3 delta = to - from;
+    float dist = glm::length(delta);
+    if (dist < 1e-5f) return false;
+
+    glm::vec3 dir = delta / dist;
+    Ray ray(Vec(from.x, from.y, from.z), Vec(dir.x, dir.y, dir.z));
+
+    double closestT = static_cast<double>(dist) + static_cast<double>(radius);
+    int hitID = -1;
+    int hitType = -1;
+    double u = 0.0, v = 0.0;
+    return intersectBVH(ray, closestT, hitID, hitType, u, v);
 }
