@@ -94,7 +94,7 @@ struct BVHPrimitive {
 };
 
 struct BVHNode {
-	Vec boundsMin;
+	Vec boundsMin; // Range of coords inside this node (inclodes children)
 	Vec boundsMax;
 
 	int left=-1 ;
@@ -107,8 +107,8 @@ struct BVHNode {
 };
 
 bool intersect(const Ray& ray,double& t, int& id, int& type);
-double clamp(double x) ;
-int toInt(double x) ;
+inline double clamp(double x) {return x < 0 ? 0 : x > 1 ? 1 : x;}
+inline int toInt(double x) {return int(pow(clamp(x), 1.0 / 2.2) * 255 + 0.5);}
 
  struct Mirror {
         Vec p0, p1, p2, p3;
@@ -155,7 +155,6 @@ struct RayTracedMirror {
 	std::vector<BVHPrimitive> bvhPrimitives;
 	std::vector<BVHNode> bvhNodes;
 
-	void updateNodeBounds(uint nodeIdx) ;
 	int buildBVHRecursive(int start, int end);
 	void buildBVH();
 	bool intersectBVH(const Ray& ray, double& closestT, int& hitID,int& hitType, double& outU, double& outV);

@@ -579,7 +579,7 @@ struct Corridor {
 		isMirrorID = glGetUniformLocation(programID, "isMirror");
 	}
 
-	void render(glm::mat4 cameraMatrix, glm::mat4 modelMatrix, glm::mat4 lightSpaceMatrix, GLuint shadowMapTexture, GLuint mirrorTextureID, float time, glm::vec3 spotlightDir) {
+	void render(glm::mat4 cameraMatrix, glm::mat4 modelMatrix, glm::mat4 lightSpaceMatrix, GLuint shadowMapTexture, float time, glm::vec3 spotlightDir) {
 		glUseProgram(programID);
 
 		glBindVertexArray(vertexArrayID);
@@ -961,15 +961,15 @@ int main(void)
 
 		glm::mat4 vp = projectionMatrix * viewMatrix;
 		float currTime= (float)glfwGetTime();
-		corridors.render(vp, corridorModelMatrix, lightSpaceMatrix, shadowMap.texture, mirror.mirrors[0].textureID, currTime, lightDir);
-		flashlight.render(vp, flashLightModelMatrix, lightSpaceMatrix, shadowMap.texture, time, lightPosition, lightIntensity);
+		corridors.render(vp, corridorModelMatrix, lightSpaceMatrix, shadowMap.texture, currTime, lightDir);
+		flashlight.render(vp, flashLightModelMatrix, lightSpaceMatrix, shadowMap.texture, time, lightPosition, lightIntensity,lightDir);
 
 		if (monsterActive){
 			if (playAnimation) {
 				time += deltaTime * playbackSpeed;
 				monster.update(deltaTime * playbackSpeed);
 			}
-			monster.render(vp, monsterModelMatrix, lightSpaceMatrix, shadowMap.texture, time,lightPosition, lightIntensity);
+			monster.render(vp, monsterModelMatrix, lightSpaceMatrix, shadowMap.texture, time,lightPosition, lightIntensity,lightDir);
 		}
 		if (updateMirror) {
 			mirror.modelTriangles.clear();

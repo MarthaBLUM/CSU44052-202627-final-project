@@ -27,7 +27,7 @@ glm::vec2 Model::getTexCoord(const tinygltf::Model &model, const tinygltf::Acces
 	return glm::vec2(uv[0], uv[1]);
 }
 
-glm::mat4 getNodeTransform(const tinygltf::Node& node) {
+static glm::mat4 getNodeTransform(const tinygltf::Node& node) {
 		glm::mat4 transform(1.0f);
 
 		if (node.matrix.size() == 16) {
@@ -51,10 +51,6 @@ glm::mat4 getNodeTransform(const tinygltf::Node& node) {
 		int nodeIndex,
 		std::vector<glm::mat4> &localTransforms)
 	{
-		// ---------------------------------------
-		// TODO: your code here
-		// ---------------------------------------
-
 		const tinygltf::Node& node = model.nodes[nodeIndex];
 		localTransforms[nodeIndex] = getNodeTransform(node);
 		if (node.children.size()>0) {
@@ -69,9 +65,6 @@ glm::mat4 getNodeTransform(const tinygltf::Node& node) {
 		int nodeIndex, const glm::mat4& parentTransform,
 		std::vector<glm::mat4> &globalTransforms)
 	{
-		// ----------------------------------------
-		// TODO: your code here
-		// ----------------------------------------
 		const tinygltf::Node& node = model.nodes[nodeIndex];
 		globalTransforms[nodeIndex] = parentTransform * localTransforms[nodeIndex];
 		if (!node.children.empty()) {
@@ -405,6 +398,7 @@ void Model::initialize(const std::string& modelName) {
     lightPositionID = glGetUniformLocation(programID, "lightPosition");
     lightIntensityID = glGetUniformLocation(programID, "lightIntensity");
     lightSpaceMatrixID = glGetUniformLocation(programID, "lightSpaceMatrix");
+	spotlightDirID = glGetUniformLocation(programID, "spotlightDir");
 	hasSkinningID = glGetUniformLocation(programID, "hasSkinning");
     shadowMapID = glGetUniformLocation(programID, "shadowMap");
     timeLocation = glGetUniformLocation(programID, "u_time");
@@ -659,7 +653,7 @@ void Model::bindModelNodes(std::vector<PrimitiveObject> &primitiveObjects,
 	}
 
 	void Model::render(glm::mat4 cameraMatrix, glm::mat4 modelMatrix, glm::mat4 lightSpaceMatrix, GLuint shadowMapTexture, float time,
-		const glm::vec3& lightPosition, const glm::vec3& lightIntensity) {
+		const glm::vec3& lightPosition, const glm::vec3& lightIntensity,  glm::vec3 spotlightDir) {
 		glUseProgram(programID);
 
 		// Set camera
@@ -675,6 +669,7 @@ void Model::bindModelNodes(std::vector<PrimitiveObject> &primitiveObjects,
 		// Set light data
 		glUniform3fv(lightPositionID, 1, &lightPosition[0]);
 		glUniform3fv(lightIntensityID, 1, &lightIntensity[0]);
+		glUniform3fv(spotlightDirID, 1, &spotlightDir[0]);
 		glUniformMatrix4fv(lightSpaceMatrixID, 1, GL_FALSE, &lightSpaceMatrix[0][0]);
 
 		// Pigeon texture to 0

@@ -22,8 +22,6 @@ const float PI = 3.14159;
 
 void main()
 {
-    // TODO: lighting, tone mapping, gamma correction
-
     vec3 N = normalize(worldNormal);
     vec3 lightD = lightPosition - worldPosition ;
     float r = length(lightD);
