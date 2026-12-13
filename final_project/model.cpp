@@ -889,7 +889,7 @@ void Model::buildRayTracingGeometry(const glm::mat4& modelMatrix, std::vector<Tr
 	if (sceneIndex < 0 ||sceneIndex >= static_cast<int>(model.scenes.size())) sceneIndex = 0;
 	const tinygltf::Scene& scene = model.scenes[sceneIndex];
 
-	// visit recusrivzly nodes in the scene
+	// visit recursively nodes in the sczene
 	std::function<void(int, const glm::mat4&)> visitNode;
 	visitNode = [&](int nodeIndex, const glm::mat4& parentTransform) {
 		if (nodeIndex < 0 ||nodeIndex >= static_cast<int>(model.nodes.size())) return;
