@@ -154,6 +154,12 @@ static GLuint LoadTextureTileBox(const char *texture_file_path, RayTracedMirror&
 
 	return texture;
 }
+float normalizeAngle(float angle) {
+	float a = std::fmod(angle, 360.0f);
+	if (a < 0.0f) a += 360.0f;
+	return a;
+}
+
 // walls are 500 width, 500 height
 // floors are 550 width, 500 height
 
@@ -252,13 +258,25 @@ struct Corridor {
 			CorridorSegment segment;
 		//	if (i==0) segment.position = glm::vec3(0.0f, 0.0f, 600.0f);
 			segment.position = prev.position;
+			segment.angleDegrees=prev.angleDegrees;
 
 			float angleChange =0.0f;
-			if (i > 0 && (rand() % 4 == 0)) {// Randomly turn left or right
-				angleChange =  (rand() % 2 == 0) ? -90.0f : -90.0f;
+			if (i > 0 ) {
+				float turnAngles[]={0.0f, 90.0f, -90.0f};
+
+				std::shuffle(std::begin(turnAngles), std::end(turnAngles), rng);
+				for (float turn: turnAngles) {
+					float candidate = normalizeAngle(prev.angleDegrees + turn);
+					glm::vec3 nextPos = prev.position + getForward(prev.angleDegrees)*SEGMENT_LENGTH;
+					if (isPositionFree(nextPos+ getForward(candidate)*SEGMENT_LENGTH)){ //position is free
+						angleChange=turn;
+						segment.angleDegrees = abs(candidate) == 360 ? 0.0f : candidate;
+						segment.position = nextPos;
+						break;
+					}
+				}
 			}
-			segment.angleDegrees = abs(prev.angleDegrees + angleChange) ==360 ? 0.0f : prev.angleDegrees + angleChange;
-			segment.position += getForward(prev.angleDegrees)*SEGMENT_LENGTH;
+			//segment.angleDegrees = abs(prev.angleDegrees + angleChange) ==360 ? 0.0f : prev.angleDegrees + angleChange;
 			addCorridorSegment(segment, angleChange);
 			segments.push_back(segment);
 		}
@@ -371,7 +389,21 @@ struct Corridor {
 	static constexpr size_t FLOATS_PER_QUAD = 4 * 3;
 	static constexpr size_t FLOATS_PER_SEGMENT = 4 * FLOATS_PER_QUAD; // 48 floats
 
-	void writeSegmentVertices(const CorridorSegment& segment, float angleChange, size_t offset) {
+	bool isPositionFree(const glm::vec3& position,
+					int ignoreA = -1, int ignoreB = -1) {
+		for (int i = 0; i < segments.size(); ++i) {
+			if (i == ignoreA || i == ignoreB) continue;
+			float dx = std::abs(position.x - segments[i].position.x);
+			float dz = std::abs(position.z - segments[i].position.z);
+
+			if (dx < SEGMENT_LENGTH - 1.0f && dz < SEGMENT_LENGTH - 1.0f) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	void writeSegmentVertices(const CorridorSegment& segment, float angleChange, size_t offset, bool backward=false) {
 		glm::vec3 localFloorBL; glm::vec3 localFloorBR;glm::vec3 localFloorTR;glm::vec3 localFloorTL;
 		glm::vec3 localCeilBL; glm::vec3 localCeilBR; glm::vec3 localCeilTR; glm::vec3 localCeilTL;
 		computeSegmentVertices(segment,localFloorBL, localFloorBR,localFloorTR,localFloorTL,
@@ -399,17 +431,18 @@ struct Corridor {
 			// Right wall
 			writeQuad(3,localFloorBL, localFloorTL, localCeilTR, localCeilBR);
 		} else { //turning
-			bool flipped = std::abs(segment.angleDegrees) == 180.0f || std::abs(segment.angleDegrees) == 0.0f ;
-			bool addRightWall = angleChange > 0.0f;
-			if (flipped) addRightWall =!addRightWall;
+			//bool flipped = std::abs(segment.angleDegrees) == 180.0f || std::abs(segment.angleDegrees) == 0.0f ;
+			bool addRightWall = angleChange < 0.0f;
+			if (backward) addRightWall =!addRightWall;
 			if (addRightWall)
 				writeQuad(2,localFloorBL, localFloorTL, localCeilTR, localCeilBR);
 			else
 				writeQuad(2,localFloorTR, localFloorBR, localCeilBL, localCeilTL);
 			//  end wall
-			if (flipped)
+			if (!backward)
 				writeQuad(3,localFloorTL, localFloorTR, localCeilTL, localCeilTR);
-			else writeQuad(3, localFloorBR, localFloorBL, localCeilBR, localCeilBL);
+			else
+				writeQuad(3, localFloorBR, localFloorBL, localCeilBR, localCeilBL);
 		}
 	}
 	void computeSegmentVertices(const CorridorSegment& segment,
@@ -417,7 +450,7 @@ struct Corridor {
 		glm::vec3& ceilBL, glm::vec3& ceilBR,glm::vec3& ceilTR,glm::vec3& ceilTL) {
 		float halfWidth = SEGMENT_LENGTH / 2.0f;
 		glm::mat4 segmentModel = glm::translate(glm::mat4(1.0f), segment.position);
-		segmentModel = glm::rotate(segmentModel, glm::radians(segment.angleDegrees), glm::vec3(0.0f, 1.0f, 0.0f));
+		segmentModel = glm::rotate(segmentModel, glm::radians(-segment.angleDegrees), glm::vec3(0.0f, 1.0f, 0.0f));
 
 		auto t = [&](const glm::vec3& v) {
 			return glm::vec3(segmentModel * glm::vec4(v, 1.0f));
@@ -436,7 +469,7 @@ struct Corridor {
 	void appendMirrorForSegment(const CorridorSegment& segment, const float mirrorSide) {
 		float halfWidth = SEGMENT_LENGTH / 2.0f;
 		glm::mat4 segmentModel = glm::translate(glm::mat4(1.0f), segment.position);
-		segmentModel = glm::rotate(segmentModel, glm::radians(segment.angleDegrees), glm::vec3(0.0f, 1.0f, 0.0f));
+		segmentModel = glm::rotate(segmentModel, glm::radians(-segment.angleDegrees), glm::vec3(0.0f, 1.0f, 0.0f));
 
 		auto t = [&](const glm::vec3& v) {
 			return glm::vec3(segmentModel * glm::vec4(v, 1.0f));
@@ -479,23 +512,32 @@ struct Corridor {
 		addSection(localCeilBL, localCeilBR, localCeilTR, localCeilTL, CEILING);
 		std::cout <<"segment Agnle: "<<segment.angleDegrees<<" angle change: "<<angleChange<<std::endl;
 		if (angleChange==0.0f) { // going straight
+			std::cout <<"Add both walls "<<std::endl;
 			// Left wall
 			addSection(localFloorTR, localFloorBR, localCeilBL, localCeilTL, WALL);
 			// Right wall
 			addSection(localFloorBL, localFloorTL, localCeilTR, localCeilBR, WALL);
 		} else { //turning
-			bool flipped = abs(segment.angleDegrees) == 180.0f ||abs(segment.angleDegrees) == 0.0f ;
-			bool addRightWall = angleChange > 0.0f;
-			if (flipped) addRightWall =!addRightWall;
-			if (addRightWall)
+			//bool flipped = abs(segment.angleDegrees) == 180.0f ||abs(segment.angleDegrees) == 0.0f ;
+			bool addRightWall = angleChange < 0.0f;
+			//if (flipped) addRightWall =!addRightWall;
+			if (addRightWall) {
+				std::cout <<"Add right wall "<<std::endl;
 				addSection(localFloorBL, localFloorTL, localCeilTR, localCeilBR, WALL);
-			else
+			}else {
+				std::cout <<"Add left wall "<<std::endl;
 				addSection(localFloorTR, localFloorBR,localCeilBL, localCeilTL, WALL);
-			//  end wall
-			if (flipped)
+				//  end wall
+			}
+	/*		if (flipped) {
+				std::cout <<"Add front wall "<<std::endl;
 				addSection(localFloorTL, localFloorTR, localCeilTL, localCeilTR, WALL);
-			else addSection(localFloorBR, localFloorBL, localCeilBR, localCeilBL, WALL);
+			}else {*/
+				std::cout <<"Add back wall "<<std::endl;
+			addSection(localFloorTL, localFloorTR, localCeilTL, localCeilTR, WALL);
 
+			//	addSection(localFloorBR, localFloorBL, localCeilBR, localCeilBL, WALL);
+		//	}
 		}
 		segment.hasMirror = (rand() % 10 < 3);
 		float mirrorSide = (rand() % 2 == 0) ? -1 : 1;
@@ -581,13 +623,29 @@ struct Corridor {
 			normal_buffer_data.data() + offset
 		);
 	}
+	bool isInside(const glm::vec3& center) {
+		glm::vec3 mi =min(center +SEGMENT_LENGTH/2.0f, center -SEGMENT_LENGTH/2.0f);
+		glm::vec3 ma = max(center+SEGMENT_LENGTH/2.0f, center-SEGMENT_LENGTH/2.0f) ;
+		std::cout << "center is: " << center.x<<", "<< center.y <<","<< center.z << std::endl;
+		std::cout << "Min is: " << mi.x<<", "<< mi.y <<","<< mi.z << std::endl;
+		std::cout << "Max is: " << ma.x<<", "<< ma.y <<","<< ma.z << std::endl;
+		std::cout << "eye_center is: " << eye_center.x<<", "<< eye_center.y <<","<< eye_center.z << std::endl;
+
+		if (eye_center.z < ma.z && eye_center.z > mi.z &&
+			eye_center.x < ma.x && eye_center.x > mi.x){
+			return true;
+		}
+		return false;
+
+	}
 
 	bool recycleSegments () {
+		//return false;
 		bool changed=false;
 		CorridorSegment startSegment = segments[0];
 
 	//	double distFromStart = getSegmentDistance(startSegment, eye_center);
-		CorridorSegment endSegment = segments[SEGMENT_COUNT-2];
+		CorridorSegment endSegment = segments[SEGMENT_COUNT-1];
 	//	double distFromEnd = getSegmentDistance(endSegment, eye_center);
 		glm::vec3 forwardStart = getForward(startSegment.angleDegrees);
 		glm::vec3 triggerStart = startSegment.position ;
@@ -601,21 +659,38 @@ struct Corridor {
 		std::cout << "eye: " << eye_center.x << ", " << eye_center.z
 		  << " | penPos: " << endSegment.position.x << ", " << endSegment.position.z
 		  << " | signedEnd: " << signedDistanceEnd << std::endl;
-		if (signedDistanceStart<=0){
+		if (isInside(triggerStart)){
+			std::cout<< "trigger start"<<std::endl;
+		//if (signedDistanceStart<=SEGMENT_LENGTH * 0.5f){
 			// Move back of the corridor to the front
 			std::rotate(segments.begin(), segments.end()-2, segments.end());
 			std::rotate(vertex_buffer_data.begin(),vertex_buffer_data.end() - 2 * FLOATS_PER_SEGMENT,vertex_buffer_data.end());
 			for (int idx = 1; idx>=0; --idx) {
 				CorridorSegment& curr = segments[idx];
-				CorridorSegment prev =  segments[idx+1];
-				curr.position = prev.position;
+				CorridorSegment& prev =  segments[idx+1];
+				glm::vec3 nextPos ;
 
 				float angleChange =0.0f;
-				if (idx > 0 && (rand() % 4 == 0)) {// Randomly turn left or right
-					angleChange =  (rand() % 2 == 0) ? 90.0f : -90.0f;
+				float turnAngles[]={0.0f, 90.0f, -90.0f};
+				bool foundPos = false;
+
+				std::shuffle(std::begin(turnAngles), std::end(turnAngles), rng);
+				for (float turn:turnAngles) {
+					float candidate = normalizeAngle(prev.angleDegrees + turn);
+					nextPos = prev.position - getForward(prev.angleDegrees) *SEGMENT_LENGTH;
+					if (isPositionFree(nextPos - getForward(candidate)*SEGMENT_LENGTH, idx, idx+1)){ //position is free
+						angleChange=turn;
+						foundPos=true;
+						break;
+					}
 				}
-				curr.angleDegrees = abs(prev.angleDegrees + angleChange) ==360 ? 0.0f : prev.angleDegrees + angleChange;
-				curr.position += getForward(prev.angleDegrees-180.0f)*SEGMENT_LENGTH;
+				if (!foundPos) return false;
+
+				curr.angleDegrees =  normalizeAngle(prev.angleDegrees - angleChange);
+				//segment.angleDegrees = abs(prev.angleDegrees + angleChange) ==360 ? 0.0f : prev.angleDegrees + angleChange;
+				curr.position = nextPos;
+		//		curr.angleDegrees = abs(prev.angleDegrees + angleChange) ==360 ? 0.0f : prev.angleDegrees + angleChange;
+			//	curr.position += getForward(prev.angleDegrees-180.0f)*SEGMENT_LENGTH;
 
 				glm::vec3 localFloorBL; glm::vec3 localFloorBR;glm::vec3 localFloorTR;glm::vec3 localFloorTL;
 				glm::vec3 localCeilBL; glm::vec3 localCeilBR; glm::vec3 localCeilTR; glm::vec3 localCeilTL;
@@ -624,7 +699,7 @@ struct Corridor {
 
 				// Overwrite only segment `idx`'s existing 48 floats in place
 				size_t segIdx = static_cast<size_t>(idx);
-				writeSegmentVertices(curr, angleChange, segIdx * FLOATS_PER_SEGMENT);
+				writeSegmentVertices(curr, -angleChange, segIdx * FLOATS_PER_SEGMENT, true);
 				writeSegmentColliders(segIdx);
 		//		updateSegmentOnGPU(segIdx);
 			}
@@ -635,20 +710,48 @@ struct Corridor {
 				std::rotate(mirror_vertex_buffer_data.begin(),mirror_vertex_buffer_data.end()-4*3,mirror_vertex_buffer_data.end());
 			}
 			changed=true;
-		} else if (signedDistanceEnd>=0){
+		}
+		else if (isInside(triggerEnd)){
+			std::cout<< "trigger end"<<std::endl;
+
+		//else if (signedDistanceEnd>=SEGMENT_LENGTH * 0.5f){
 			std::rotate(segments.begin(), segments.begin()+2, segments.end());
 			std::rotate(vertex_buffer_data.begin(),vertex_buffer_data.begin() + 2 * FLOATS_PER_SEGMENT,vertex_buffer_data.end());
 			for (int idx = SEGMENT_COUNT -2; idx < SEGMENT_COUNT; ++idx) {
 				CorridorSegment& prev = segments[idx - 1];
 				CorridorSegment& curr = segments[idx];
+				glm::vec3 nextPos ;
 
 				float angleChange =0.0f;
+				float turnAngles[]={0.0f, 90.0f, -90.0f};
+				bool foundPosition = false;
+
+				std::shuffle(std::begin(turnAngles), std::end(turnAngles), rng);
+				for (float turn:turnAngles) {
+					float candidate =  normalizeAngle(prev.angleDegrees + turn);
+					nextPos = prev.position + getForward(prev.angleDegrees)*SEGMENT_LENGTH;
+					if (isPositionFree(nextPos+ getForward(candidate)*SEGMENT_LENGTH, idx, idx+1)){ //position is free
+						angleChange=turn;
+						foundPosition=true;
+						break;
+					}
+				}
+				if (!foundPosition) {
+					std::cerr << "Could not find a free segment position\n";
+					return false;
+				}
+
+				curr.angleDegrees =  normalizeAngle(prev.angleDegrees + angleChange);
+				//segment.angleDegrees = abs(prev.angleDegrees + angleChange) ==360 ? 0.0f : prev.angleDegrees + angleChange;
+				curr.position = nextPos;
+
+		/*		float angleChange =0.0f;
 				if (idx > 0 && (rand() % 4 == 0)) {// Randomly turn left or right
 					angleChange =  (rand() % 2 == 0) ? 90.0f : -90.0f;
 				}
 				curr.angleDegrees = abs(prev.angleDegrees + angleChange) ==360 ? 0.0f : prev.angleDegrees + angleChange;
 				curr.position =prev.position+ getForward(prev.angleDegrees)*SEGMENT_LENGTH;
-				/*
+		*/		/*
 						curr.angleDegrees = prev.angleDegrees + angleChange;
 						curr.position = prev.position + getForward(curr.angleDegrees -180.0f) * SEGMENT_LENGTH;
 		*/
@@ -1181,6 +1284,7 @@ int main(void)
 		glm::mat4 lightView = glm::lookAt(lightPosition, lightPosition +lightDir, lightUp);
 		glm::mat4 lightSpaceMatrix = lightProjection * lightView;
 
+		//if (false){
 		if (corridors.recycleSegments()) {
 			//TODO REMOVE  DEBUG
 			std::cout << "RECYCLING CORRIDOR SEGMENT!" << std::endl;
@@ -1426,5 +1530,4 @@ static void cursor_callback(GLFWwindow *window, double xpos, double ypos) {
 	lightPosition.x = x * scale;
 	lightPosition.y = y * scale + 298.0f;
 
-	//std::cout << lightPosition.x << " " << lightPosition.y << " " << lightPosition.z << std::endl;
 }
