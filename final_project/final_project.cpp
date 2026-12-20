@@ -1285,7 +1285,7 @@ struct PostProcessBuffer {
 		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 	}
 
-	void renderPostPass(int blurRadius) const {
+	void renderPostPass(int blurRadius, float threshold = 1.0f, float intensity = 2.0f) const {
 		glBindFramebuffer(GL_FRAMEBUFFER, 0);
 		glViewport(0, 0, width, height);
 		glDisable(GL_DEPTH_TEST);
@@ -1296,6 +1296,8 @@ struct PostProcessBuffer {
 		glBindTexture(GL_TEXTURE_2D, colorTexture);
 		glUniform1i(glGetUniformLocation(programID, "textureSampler"), 0);
 		glUniform1i(glGetUniformLocation(programID, "blurRadius"), blurRadius);
+		glUniform1f(glGetUniformLocation(programID, "threshold"), threshold);
+		glUniform1f(glGetUniformLocation(programID, "intensity"), intensity);
 
 		glBindVertexArray(quadVAO);
 		glDrawArrays(GL_TRIANGLES, 0, 6);
@@ -1449,17 +1451,16 @@ int main(void)
 		modelColliders.push_back({glm::vec2(0.0f, -300.0f), 100.0f});
 		monsterAnimTimer += deltaTime;
 
-		postProcess.beginScenePass();
 		shadowMap.initialize();
 		shadowMap.renderShadow(corridors.vertexArrayID, corridors.vertexBufferID, corridors.indexBufferID, corridors.combined_indices.size(), corridorModelMatrix, lightSpaceMatrix);
 		shadowMap.renderModelShadow(monsterModelMatrix, monster,lightSpaceMatrix);
 		shadowMap.renderModelShadow(flashLightModelMatrix, flashlight, lightSpaceMatrix);
 
-		postProcess.renderPostPass(20);
 		// camera view
 		//glBindFramebuffer(GL_FRAMEBUFFER, 0);
 		//glViewport(0, 0, windowWidth, windowHeight);
 		//glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+		postProcess.beginScenePass();
 
 		// Rendering
 		viewMatrix = glm::lookAt(eye_center, lookat, up);
@@ -1472,6 +1473,7 @@ int main(void)
 		time += deltaTime * playbackSpeed;
 		monster.update(time * playbackSpeed);
 		monster.render(vp, monsterModelMatrix, lightSpaceMatrix, shadowMap.texture, time,lightPosition, lightIntensity,lightDir);
+		postProcess.renderPostPass(4, 0.31f,1.5f);
 
 
 		if ((frameCounter++ %3) ==0 && updateMirror) {

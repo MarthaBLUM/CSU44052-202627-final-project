@@ -7,10 +7,8 @@ uniform float threshold;
 uniform float intensity;
 uniform int blurRadius;
 
-vec3 bloom =vec3(0.0);
-
 void main() {
-    vec2 texel = 1.0 / vec2(textureSize(sceneTex, 0));
+    vec2 texel = 1.0 / vec2(textureSize(textureSampler, 0));
     vec3 bloom = vec3(0.0);
     for(int y=-blurRadius; y<=blurRadius; ++y){
         for(int x=-blurRadius; x<=blurRadius; ++x){
