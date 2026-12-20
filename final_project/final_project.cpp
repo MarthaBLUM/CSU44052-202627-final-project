@@ -251,9 +251,9 @@ struct Corridor {
 		int mirrorIdx;
 	};
 
-	Material floorMaterial{ DIFF, Vec(0,0,0), Vec(1, 1, 1), 0 };
-	Material ceilingMaterial{ DIFF, Vec(0,0,0), Vec(1, 1, 1), 1 };
-	Material wallMaterial{ DIFF, Vec(0,0,0), Vec(1, 1, 1), 2 };
+	Material wallMaterial{ DIFF, Vec(0,0,0), Vec(1, 1, 1), 0 };
+	Material floorMaterial{ DIFF, Vec(0,0,0), Vec(1, 1, 1), 1 };
+	Material ceilingMaterial{ DIFF, Vec(0,0,0), Vec(1, 1, 1), 2 };
 	Material mirrorMaterial{ SPEC, Vec(0,0,0), Vec(1, 1, 1), -1 };
 
 	struct WallCollider {
@@ -283,6 +283,7 @@ struct Corridor {
 	void createInitialSegments(RayTracedMirror& mirror){
 		segments.clear();
 		wallColliders.clear();
+		cells.clear();
 
 		addSection({WORLD_ORIGIN_LENGTH, FLOOR_Y, -WORLD_ORIGIN_LENGTH},
 		{-WORLD_ORIGIN_LENGTH, FLOOR_Y,-WORLD_ORIGIN_LENGTH},
@@ -293,6 +294,7 @@ struct Corridor {
 		{WORLD_ORIGIN_LENGTH, CEILING_Y, WORLD_ORIGIN_LENGTH},
 		{-WORLD_ORIGIN_LENGTH, CEILING_Y, WORLD_ORIGIN_LENGTH},CEILING);
 
+		float angleChange =0.0f;
 		for (int i = 0; i < SEGMENT_COUNT; ++i){
 			CorridorSegment prev = {};
 			if (i>0) prev = segments.back();
@@ -300,8 +302,16 @@ struct Corridor {
 			segment.position = prev.position;
 			segment.angleDegrees=prev.angleDegrees;
 
-			float angleChange =0.0f;
-			if (i > 0 ) {
+			if (i==0) cells.insert(worldToGrid(segment.position, SEGMENT_LENGTH));
+			else {
+				glm::vec3 nextPos;
+				if (chooseNextStep(prev.position, prev.angleDegrees, 1.0f,nextPos, angleChange)) {
+					segment.position=nextPos;
+					segment.angleDegrees=normalizeAngle(prev.angleDegrees+angleChange);
+				}
+			}
+
+		/*	if (i > 0 ) {
 				float turnAngles[]={0.0f, 90.0f, -90.0f};
 
 				std::shuffle(std::begin(turnAngles), std::end(turnAngles), rng);
@@ -315,10 +325,9 @@ struct Corridor {
 						break;
 					}
 				}
-			}
+			}*/
 			addCorridorSegment(segment, angleChange);
 			segments.push_back(segment);
-			cells.insert(worldToGrid(segment.position, SEGMENT_LENGTH));
 		}
 		mirror.setMirrors(mirrors);
 		mirror.setTriangles(getRayTracePlanes());
@@ -478,7 +487,9 @@ struct Corridor {
 	}
 
 	static constexpr size_t FLOATS_PER_QUAD = 4 * 3;
-	static constexpr size_t FLOATS_PER_SEGMENT = 2 * FLOATS_PER_QUAD; // 48 floats
+	static constexpr size_t WALLS_PER_SEGMENT = 2;
+	static constexpr size_t FLOATS_PER_SEGMENT = WALLS_PER_SEGMENT * FLOATS_PER_QUAD; // 48 floats
+	static constexpr size_t FLOOR_CEIL_FLOATS = 2 * FLOATS_PER_QUAD;
 
 	bool isPositionFree(const glm::vec3& position,
 					int ignoreA = -1, int ignoreB = -1) {
@@ -685,12 +696,11 @@ struct Corridor {
 		return false;
 	}
 	bool chooseNextStep(const glm::vec3& basePos, float baseAngleDegrees, float stepSign,
-					std::set<GridCell>& occupied, glm::vec3& outPos, float& outAngleChange) {
+			glm::vec3& outPos, float& outAngleChange) {
 		float turnAngles[3] = {0.0f, 90.0f, -90.0f};
 		std::shuffle(std::begin(turnAngles), std::end(turnAngles), rng);
 
 		glm::vec3 nextPos = basePos + getForward(baseAngleDegrees) * (stepSign * SEGMENT_LENGTH);
-
 		bool found = false;
 		int bestScore = -1;
 
@@ -699,11 +709,9 @@ struct Corridor {
 			glm::vec3 lookaheadPos = nextPos + getForward(candidateAngle) * (stepSign * SEGMENT_LENGTH);
 			GridCell lookaheadCell = worldToGrid(lookaheadPos, SEGMENT_LENGTH);
 
-			if (occupied.find(lookaheadCell) != occupied.end()) {
-				continue;
-			}
+			if (cells.find(lookaheadCell) != cells.end()) continue;
 
-			int openNeighbors = countOpenNeighbors(lookaheadCell, occupied);
+			int openNeighbors = countOpenNeighbors(lookaheadCell, cells);
 			if (!found || openNeighbors > bestScore) {
 				found = true;
 				bestScore = openNeighbors;
@@ -713,7 +721,7 @@ struct Corridor {
 		}
 
 		if (found) {
-			occupied.insert(worldToGrid(outPos, SEGMENT_LENGTH));
+			cells.insert(worldToGrid(outPos, SEGMENT_LENGTH));
 		}
 		return found;
 	}
@@ -724,17 +732,14 @@ struct Corridor {
 		bool changed=false;
 		CorridorSegment startSegment = segments[1];
 		CorridorSegment endSegment = segments[SEGMENT_COUNT-2];
-		glm::vec3 forwardStart = getForward(startSegment.angleDegrees);
 		glm::vec3 triggerStart = startSegment.position ;
-
-		glm::vec3 forwardEnd = getForward(endSegment.angleDegrees);
 		glm::vec3 triggerEnd = endSegment.position ;
 /*		std::cout << "eye: " << eye_center.x << ", " << eye_center.z
 		  << " | penPos: " << startSegment.position.x << ", " << startSegment.position.z<< std::endl;
 		  */
 		if (isInside(triggerStart)){
 			std::rotate(segments.begin(), segments.end()-2, segments.end());
-			std::rotate(vertex_buffer_data.begin(),vertex_buffer_data.end() - 2 * FLOATS_PER_SEGMENT,vertex_buffer_data.end());
+			std::rotate(vertex_buffer_data.begin()+ FLOOR_CEIL_FLOATS,vertex_buffer_data.end() - 2 * FLOATS_PER_SEGMENT,vertex_buffer_data.end());
 			for (int idx = 1; idx>=0; --idx) {
 				CorridorSegment& curr = segments[idx];
 				CorridorSegment& prev =  segments[idx+1];
@@ -743,7 +748,11 @@ struct Corridor {
 				cells.erase(oldCell);
 
 				float angleChange =0.0f;
-				float turnAngles[]={0.0f, 90.0f, -90.0f};
+				if (!chooseNextStep(prev.position, prev.angleDegrees, -1.0f, nextPos,angleChange)) {
+					cells.insert(oldCell);
+					return false;
+				}
+			/*	float turnAngles[]={0.0f, 90.0f, -90.0f};
 				bool foundPos = false;
 
 				std::shuffle(std::begin(turnAngles), std::end(turnAngles), rng);
@@ -757,7 +766,7 @@ struct Corridor {
 					}
 				}
 				if (!foundPos) return false;
-
+*/
 				curr.angleDegrees =  normalizeAngle(prev.angleDegrees - angleChange);
 				curr.position = nextPos;
 
@@ -776,7 +785,7 @@ struct Corridor {
 		}
 		else if (isInside(triggerEnd)){
 			std::rotate(segments.begin(), segments.begin()+2, segments.end());
-			std::rotate(vertex_buffer_data.begin(),vertex_buffer_data.begin() + 2 * FLOATS_PER_SEGMENT,vertex_buffer_data.end());
+			std::rotate(vertex_buffer_data.begin()+FLOOR_CEIL_FLOATS,vertex_buffer_data.begin()+FLOOR_CEIL_FLOATS + 2 * FLOATS_PER_SEGMENT,vertex_buffer_data.end());
 			for (int idx = SEGMENT_COUNT -2; idx < SEGMENT_COUNT; ++idx) {
 				CorridorSegment& prev = segments[idx - 1];
 				CorridorSegment& curr = segments[idx];
@@ -785,7 +794,11 @@ struct Corridor {
 				cells.erase(oldCell);
 
 				float angleChange =0.0f;
-				float turnAngles[]={0.0f, 90.0f, -90.0f};
+				if (!chooseNextStep(prev.position, prev.angleDegrees, 1.0f, nextPos,angleChange)) {
+					cells.insert(oldCell);
+					return false;
+				}
+			/*	float turnAngles[]={0.0f, 90.0f, -90.0f};
 				bool foundPosition = false;
 
 				std::shuffle(std::begin(turnAngles), std::end(turnAngles), rng);
@@ -802,9 +815,8 @@ struct Corridor {
 					std::cerr << "Could not find a free segment position\n";
 					return false;
 				}
-
+*/
 				curr.angleDegrees =  normalizeAngle(prev.angleDegrees + angleChange);
-				//segment.angleDegrees = abs(prev.angleDegrees + angleChange) ==360 ? 0.0f : prev.angleDegrees + angleChange;
 				curr.position = nextPos;
 
 				glm::vec3 localFloorBL; glm::vec3 localFloorBR;glm::vec3 localFloorTR;glm::vec3 localFloorTL;
