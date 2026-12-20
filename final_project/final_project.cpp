@@ -12,6 +12,7 @@
 #include <render/shader.h>
 
 #include <vector>
+#include <set>
 #include <iostream>
 #include <iomanip>
 #define _USE_MATH_DEFINES
@@ -160,6 +161,41 @@ float normalizeAngle(float angle) {
 	return a;
 }
 
+struct GridCell {
+	int x;
+	int z;
+	bool operator==(const GridCell& other) const { return x == other.x && z == other.z;}
+	bool operator<(const GridCell& other) const {
+		if (x != other.x) return x < other.x;
+		return z < other.z;
+	}
+};
+
+GridCell worldToGrid(const glm::vec3& pos, float cellSize ) {
+	return {
+		static_cast<int>(std::llround(pos.x / cellSize)),
+		static_cast<int>(std::llround(pos.z / cellSize))
+	};
+}
+
+int countOpenNeighbors(const GridCell& cell, const std::set<GridCell>& occupied) {
+	static constexpr GridCell dirs[4] = {
+		{ 1,  0},
+		{-1,  0},
+		{ 0,  1},
+		{ 0, -1}
+	};
+
+	int openCount = 0;
+	for (const auto& d : dirs) {
+		GridCell n{cell.x + d.x, cell.z + d.z};
+		if (occupied.find(n) == occupied.end()) {
+			++openCount;
+		}
+	}
+	return openCount;
+}
+
 // walls are 500 width, 500 height
 // floors are 550 width, 500 height
 
@@ -217,7 +253,7 @@ struct Corridor {
 	struct CorridorSegment {
 		glm::vec3 position;
 		float angleDegrees;
-		bool hasMirror;
+		int mirrorIdx;
 	};
 
 	Material wallMaterial{ DIFF, Vec(0,0,0), Vec(1, 1, 1), 0 };
@@ -232,9 +268,10 @@ struct Corridor {
 	};
 
 
+	std::set<GridCell> cells;
 	std::vector<WallCollider> wallColliders;
 	std::vector<CorridorSegment> segments;
-	static constexpr int SEGMENT_COUNT = 5;
+	static constexpr int SEGMENT_COUNT = 9;
 	static constexpr float SEGMENT_LENGTH= 500.0f;
 
 	glm::vec3 getForward(double angleDegrees) {
@@ -256,7 +293,6 @@ struct Corridor {
 			CorridorSegment prev = {};
 			if (i>0) prev = segments.back();
 			CorridorSegment segment;
-		//	if (i==0) segment.position = glm::vec3(0.0f, 0.0f, 600.0f);
 			segment.position = prev.position;
 			segment.angleDegrees=prev.angleDegrees;
 
@@ -279,6 +315,7 @@ struct Corridor {
 			//segment.angleDegrees = abs(prev.angleDegrees + angleChange) ==360 ? 0.0f : prev.angleDegrees + angleChange;
 			addCorridorSegment(segment, angleChange);
 			segments.push_back(segment);
+			cells.insert(worldToGrid(segment.position, SEGMENT_LENGTH));
 		}
 		mirror.setMirrors(mirrors);
 		mirror.setTriangles(getRayTracePlanes());
@@ -328,7 +365,55 @@ struct Corridor {
 		}
 	}
 
-	void addMirror(std::vector<GLfloat> mirrorVertices) {
+	static constexpr size_t FLOATS_PER_MIRROR = 4 * 3; // 12 floats per mirror quad
+
+	void computeMirrorCorners(const CorridorSegment& segment, float mirrorSide,
+							  glm::vec3& m0, glm::vec3& m1, glm::vec3& m2, glm::vec3& m3) const {
+		float halfWidth = SEGMENT_LENGTH / 2.0f;
+		glm::mat4 segmentModel = glm::translate(glm::mat4(1.0f), segment.position);
+		segmentModel = glm::rotate(segmentModel, glm::radians(-segment.angleDegrees), glm::vec3(0.0f, 1.0f, 0.0f));
+
+		auto t = [&](const glm::vec3& v) {
+			return glm::vec3(segmentModel * glm::vec4(v, 1.0f));
+		};
+
+		float wallX = mirrorSide * (halfWidth -1.0f);
+		float zStart = (-mirrorSide)*halfWidth ;
+		float zEnd   = mirrorSide* halfWidth ;
+		float yBot   =  100.0f;
+		float yTop   =  450.0f;
+
+		m0 = t(glm::vec3(wallX, yBot, zStart));
+		m1 = t(glm::vec3(wallX, yBot, zEnd));
+		m2 = t(glm::vec3(wallX, yTop, zEnd));
+		m3 = t(glm::vec3(wallX, yTop, zStart));
+	}
+
+	void writeMirrorVertices(const CorridorSegment& segment, float mirrorSide, size_t mirrorIdx) {
+		std::cout << "Writing mirror vertices for recycle, idx: "<<mirrorIdx<<std::endl;
+		std::cout << "Current segment pos is: "<<segment.position.x<<", "<<segment.position.z<<std::endl;
+		if (mirrorIdx >= mirrors.size()) return;
+		glm::vec3 m0, m1, m2, m3;
+		computeMirrorCorners(segment, mirrorSide, m0, m1, m2, m3);
+
+		size_t floatOffset = mirrorIdx * FLOATS_PER_MIRROR;
+		if (floatOffset + FLOATS_PER_MIRROR > mirror_vertex_buffer_data.size()) return;
+
+		GLfloat data[12] = {
+			m0.x, m0.y, m0.z,
+			m1.x, m1.y, m1.z,
+			m2.x, m2.y, m2.z,
+			m3.x, m3.y, m3.z
+		};
+		std::copy(std::begin(data), std::end(data), mirror_vertex_buffer_data.begin() + floatOffset);
+		Mirror& m = mirrors[mirrorIdx];
+		std::cout << "old mirror vertices: "<<m<<std::endl;
+		m.setPoints(m0,m1,m2,m3);
+		std::cout << "new mirror vertices: "<<m<<std::endl;
+
+	}
+
+	void addMirror(std::vector<GLfloat> mirrorVertices, const float offset=0.0f) {
 		unsigned int mirrorBaseIndex = mirror_vertex_buffer_data.size() / 3;
 		mirror_vertex_buffer_data.insert(mirror_vertex_buffer_data.end(), mirrorVertices.begin(), mirrorVertices.end());
 
@@ -339,10 +424,10 @@ struct Corridor {
 		mirror_indices.push_back(mirrorBaseIndex + 0);mirror_indices.push_back(mirrorBaseIndex + 2);mirror_indices.push_back(mirrorBaseIndex + 3);
 
 		mirrors.emplace_back(
-			Vec(mirrorVertices.at(0), mirrorVertices.at(1), mirrorVertices.at(2) ),
-			Vec(mirrorVertices.at(3), mirrorVertices.at(4), mirrorVertices.at(5) ),
-			Vec(mirrorVertices.at(6), mirrorVertices.at(7), mirrorVertices.at(8) ),
-			Vec(mirrorVertices.at(9), mirrorVertices.at(10), mirrorVertices.at(11) )
+			Vec(mirrorVertices.at(0)+offset, mirrorVertices.at(1), mirrorVertices.at(2)+offset ),
+			Vec(mirrorVertices.at(3)+offset, mirrorVertices.at(4), mirrorVertices.at(5)+offset ),
+			Vec(mirrorVertices.at(6)+offset, mirrorVertices.at(7), mirrorVertices.at(8) +offset),
+			Vec(mirrorVertices.at(9)+offset, mirrorVertices.at(10), mirrorVertices.at(11)+offset )
 		);
 	}
 
@@ -404,6 +489,7 @@ struct Corridor {
 	}
 
 	void writeSegmentVertices(const CorridorSegment& segment, float angleChange, size_t offset, bool backward=false) {
+		bool addRightWall = angleChange < 0.0f;
 		glm::vec3 localFloorBL; glm::vec3 localFloorBR;glm::vec3 localFloorTR;glm::vec3 localFloorTL;
 		glm::vec3 localCeilBL; glm::vec3 localCeilBR; glm::vec3 localCeilTR; glm::vec3 localCeilTL;
 		computeSegmentVertices(segment,localFloorBL, localFloorBR,localFloorTR,localFloorTL,
@@ -432,7 +518,6 @@ struct Corridor {
 			writeQuad(3,localFloorBL, localFloorTL, localCeilTR, localCeilBR);
 		} else { //turning
 			//bool flipped = std::abs(segment.angleDegrees) == 180.0f || std::abs(segment.angleDegrees) == 0.0f ;
-			bool addRightWall = angleChange < 0.0f;
 			if (backward) addRightWall =!addRightWall;
 			if (addRightWall)
 				writeQuad(2,localFloorBL, localFloorTL, localCeilTR, localCeilBR);
@@ -443,6 +528,9 @@ struct Corridor {
 				writeQuad(3,localFloorTL, localFloorTR, localCeilTL, localCeilTR);
 			else
 				writeQuad(3, localFloorBR, localFloorBL, localCeilBR, localCeilBL);
+		}
+		if (segment.mirrorIdx>=0){
+			writeMirrorVertices(segment, addRightWall ? 1 : -1,segment.mirrorIdx);
 		}
 	}
 	void computeSegmentVertices(const CorridorSegment& segment,
@@ -467,26 +555,10 @@ struct Corridor {
 		ceilTL = t(glm::vec3( -halfWidth, CEILING_Y,  halfWidth));
 	}
 	void appendMirrorForSegment(const CorridorSegment& segment, const float mirrorSide) {
-		float halfWidth = SEGMENT_LENGTH / 2.0f;
-		glm::mat4 segmentModel = glm::translate(glm::mat4(1.0f), segment.position);
-		segmentModel = glm::rotate(segmentModel, glm::radians(-segment.angleDegrees), glm::vec3(0.0f, 1.0f, 0.0f));
+		glm::vec3 m0 ,m1,m2,m3;
+		computeMirrorCorners(segment,mirrorSide,m0,m1,m2,m3);
 
-		auto t = [&](const glm::vec3& v) {
-			return glm::vec3(segmentModel * glm::vec4(v, 1.0f));
-		};
-
-		float wallX = mirrorSide * (halfWidth - 1.0f);
-		float zStart = -halfWidth * 0.6f;
-		float zEnd   =  halfWidth * 0.6f;
-		float yBot   =  100.0f;
-		float yTop   =  450.0f;
-
-		glm::vec3 m0 = t(glm::vec3(wallX, yBot, zStart));
-		glm::vec3 m1 = t(glm::vec3(wallX, yBot, zEnd));
-		glm::vec3 m2 = t(glm::vec3(wallX, yTop, zEnd));
-		glm::vec3 m3 = t(glm::vec3(wallX, yTop, zStart));
-
-		std::vector<GLfloat> mirrorVertices = {
+		std::vector<GLfloat> mirrorVertices {
 			m0.x, m0.y, m0.z,
 			m1.x, m1.y, m1.z,
 			m2.x, m2.y, m2.z,
@@ -495,6 +567,7 @@ struct Corridor {
 		addMirror(mirrorVertices);
 	}
 	void addCorridorSegment(CorridorSegment& segment, float angleChange) {
+		bool addRightWall = angleChange <= 0.0f;
 		glm::vec3 localFloorBL; glm::vec3 localFloorBR;glm::vec3 localFloorTR;glm::vec3 localFloorTL;
 		glm::vec3 localCeilBL; glm::vec3 localCeilBR; glm::vec3 localCeilTR; glm::vec3 localCeilTL;
 		computeSegmentVertices(segment,localFloorBL, localFloorBR,localFloorTR,localFloorTL,
@@ -518,55 +591,23 @@ struct Corridor {
 			// Right wall
 			addSection(localFloorBL, localFloorTL, localCeilTR, localCeilBR, WALL);
 		} else { //turning
-			//bool flipped = abs(segment.angleDegrees) == 180.0f ||abs(segment.angleDegrees) == 0.0f ;
-			bool addRightWall = angleChange < 0.0f;
-			//if (flipped) addRightWall =!addRightWall;
 			if (addRightWall) {
 				std::cout <<"Add right wall "<<std::endl;
 				addSection(localFloorBL, localFloorTL, localCeilTR, localCeilBR, WALL);
 			}else {
 				std::cout <<"Add left wall "<<std::endl;
 				addSection(localFloorTR, localFloorBR,localCeilBL, localCeilTL, WALL);
-				//  end wall
-			}
-	/*		if (flipped) {
-				std::cout <<"Add front wall "<<std::endl;
-				addSection(localFloorTL, localFloorTR, localCeilTL, localCeilTR, WALL);
-			}else {*/
-				std::cout <<"Add back wall "<<std::endl;
+			}//  end wall
 			addSection(localFloorTL, localFloorTR, localCeilTL, localCeilTR, WALL);
 
-			//	addSection(localFloorBR, localFloorBL, localCeilBR, localCeilBL, WALL);
-		//	}
 		}
-		segment.hasMirror = (rand() % 10 < 3);
-		float mirrorSide = (rand() % 2 == 0) ? -1 : 1;
-		if (segment.hasMirror) {
+		segment.mirrorIdx = (rand() % 10 < 3) ? mirror_indices.size()/(4*3): -1;
+		if (segment.mirrorIdx>=0) {
 			std::vector<GLfloat> mirrorVertices;
 			if (angleChange==0.0f){
-				float mirrorX, mirrorZL, mirrorZR;
-				if (rand()%2 == 0) {
-					mirrorX =  localFloorTR.x+1.0f ; //assign at random which side its on
-					mirrorZL = localFloorTR.z; mirrorZR = localFloorBR.z;
-				} else {
-					mirrorX = (rand()%2 == 0) ? localFloorTR.x+1.0f : localFloorTL.x-1.0f; //assign at random which side its on
-					mirrorZL = localFloorBL.z; mirrorZR = localFloorTL.z;
-				}
-				mirrorVertices = {
-					mirrorX, 100.0f, mirrorZL,
-					mirrorX, 100.0f, mirrorZR,
-					mirrorX, 450.0f, mirrorZR,
-					mirrorX, 450.0f, mirrorZL
-				};
-			} else {
-				mirrorVertices = {
-					localFloorBR.x, 100.0f, localFloorBR.z,
-					localFloorBL.x, 100.0f,  localFloorBR.z,
-					localFloorBL.x, 450.0f,  localFloorBR.z,
-					localFloorBR.x, 450.0f,  localFloorBR.z
-				};
+				addRightWall = rand()%2 == 0;
 			}
-			addMirror(mirrorVertices);
+			appendMirrorForSegment(segment, (addRightWall) ? 1 :-1);
 		}
 	}
 
@@ -626,49 +667,75 @@ struct Corridor {
 	bool isInside(const glm::vec3& center) {
 		glm::vec3 mi =min(center +SEGMENT_LENGTH/2.0f, center -SEGMENT_LENGTH/2.0f);
 		glm::vec3 ma = max(center+SEGMENT_LENGTH/2.0f, center-SEGMENT_LENGTH/2.0f) ;
-		std::cout << "center is: " << center.x<<", "<< center.y <<","<< center.z << std::endl;
+/*		std::cout << "center is: " << center.x<<", "<< center.y <<","<< center.z << std::endl;
 		std::cout << "Min is: " << mi.x<<", "<< mi.y <<","<< mi.z << std::endl;
 		std::cout << "Max is: " << ma.x<<", "<< ma.y <<","<< ma.z << std::endl;
 		std::cout << "eye_center is: " << eye_center.x<<", "<< eye_center.y <<","<< eye_center.z << std::endl;
-
+*/
 		if (eye_center.z < ma.z && eye_center.z > mi.z &&
 			eye_center.x < ma.x && eye_center.x > mi.x){
 			return true;
 		}
 		return false;
-
 	}
+	bool chooseNextStep(const glm::vec3& basePos, float baseAngleDegrees, float stepSign,
+					std::set<GridCell>& occupied, glm::vec3& outPos, float& outAngleChange) {
+		float turnAngles[3] = {0.0f, 90.0f, -90.0f};
+		std::shuffle(std::begin(turnAngles), std::end(turnAngles), rng);
+
+		glm::vec3 nextPos = basePos + getForward(baseAngleDegrees) * (stepSign * SEGMENT_LENGTH);
+
+		bool found = false;
+		int bestScore = -1;
+
+		for (float turn : turnAngles) {
+			float candidateAngle = normalizeAngle(baseAngleDegrees + stepSign * turn);
+			glm::vec3 lookaheadPos = nextPos + getForward(candidateAngle) * (stepSign * SEGMENT_LENGTH);
+			GridCell lookaheadCell = worldToGrid(lookaheadPos, SEGMENT_LENGTH);
+
+			if (occupied.find(lookaheadCell) != occupied.end()) {
+				continue;
+			}
+
+			int openNeighbors = countOpenNeighbors(lookaheadCell, occupied);
+			if (!found || openNeighbors > bestScore) {
+				found = true;
+				bestScore = openNeighbors;
+				outPos = nextPos;
+				outAngleChange = turn;
+			}
+		}
+
+		if (found) {
+			occupied.insert(worldToGrid(outPos, SEGMENT_LENGTH));
+		}
+		return found;
+	}
+
 
 	bool recycleSegments () {
 		//return false;
 		bool changed=false;
-		CorridorSegment startSegment = segments[0];
-
-	//	double distFromStart = getSegmentDistance(startSegment, eye_center);
-		CorridorSegment endSegment = segments[SEGMENT_COUNT-1];
-	//	double distFromEnd = getSegmentDistance(endSegment, eye_center);
+		CorridorSegment startSegment = segments[1];
+		CorridorSegment endSegment = segments[SEGMENT_COUNT-2];
 		glm::vec3 forwardStart = getForward(startSegment.angleDegrees);
 		glm::vec3 triggerStart = startSegment.position ;
-		//-forwardStart*SEGMENT_LENGTH/2.0f ;
-		float signedDistanceStart = glm::dot(eye_center - triggerStart, forwardStart);
 
 		glm::vec3 forwardEnd = getForward(endSegment.angleDegrees);
 		glm::vec3 triggerEnd = endSegment.position ;
-		//+ forwardEnd *SEGMENT_LENGTH/2.0f ;
 		float signedDistanceEnd = glm::dot(eye_center - triggerEnd, forwardEnd);
-		std::cout << "eye: " << eye_center.x << ", " << eye_center.z
-		  << " | penPos: " << endSegment.position.x << ", " << endSegment.position.z
-		  << " | signedEnd: " << signedDistanceEnd << std::endl;
+/*		std::cout << "eye: " << eye_center.x << ", " << eye_center.z
+		  << " | penPos: " << startSegment.position.x << ", " << startSegment.position.z
+		  << " | signedEnd: " << signedDistanceEnd << std::endl;*/
 		if (isInside(triggerStart)){
-			std::cout<< "trigger start"<<std::endl;
-		//if (signedDistanceStart<=SEGMENT_LENGTH * 0.5f){
-			// Move back of the corridor to the front
 			std::rotate(segments.begin(), segments.end()-2, segments.end());
 			std::rotate(vertex_buffer_data.begin(),vertex_buffer_data.end() - 2 * FLOATS_PER_SEGMENT,vertex_buffer_data.end());
 			for (int idx = 1; idx>=0; --idx) {
 				CorridorSegment& curr = segments[idx];
 				CorridorSegment& prev =  segments[idx+1];
 				glm::vec3 nextPos ;
+				GridCell oldCell = worldToGrid(curr.position, SEGMENT_LENGTH);
+				cells.erase(oldCell);
 
 				float angleChange =0.0f;
 				float turnAngles[]={0.0f, 90.0f, -90.0f};
@@ -687,10 +754,7 @@ struct Corridor {
 				if (!foundPos) return false;
 
 				curr.angleDegrees =  normalizeAngle(prev.angleDegrees - angleChange);
-				//segment.angleDegrees = abs(prev.angleDegrees + angleChange) ==360 ? 0.0f : prev.angleDegrees + angleChange;
 				curr.position = nextPos;
-		//		curr.angleDegrees = abs(prev.angleDegrees + angleChange) ==360 ? 0.0f : prev.angleDegrees + angleChange;
-			//	curr.position += getForward(prev.angleDegrees-180.0f)*SEGMENT_LENGTH;
 
 				glm::vec3 localFloorBL; glm::vec3 localFloorBR;glm::vec3 localFloorTR;glm::vec3 localFloorTL;
 				glm::vec3 localCeilBL; glm::vec3 localCeilBR; glm::vec3 localCeilTR; glm::vec3 localCeilTL;
@@ -701,26 +765,19 @@ struct Corridor {
 				size_t segIdx = static_cast<size_t>(idx);
 				writeSegmentVertices(curr, -angleChange, segIdx * FLOATS_PER_SEGMENT, true);
 				writeSegmentColliders(segIdx);
-		//		updateSegmentOnGPU(segIdx);
 			}
-/*			if (segments[0].hasMirror) {
-				std::rotate(mirror_vertex_buffer_data.begin(),mirror_vertex_buffer_data.end()-4*3,mirror_vertex_buffer_data.end());
-			}*/
-			if (startSegment.hasMirror) {
-				std::rotate(mirror_vertex_buffer_data.begin(),mirror_vertex_buffer_data.end()-4*3,mirror_vertex_buffer_data.end());
-			}
+
 			changed=true;
 		}
 		else if (isInside(triggerEnd)){
-			std::cout<< "trigger end"<<std::endl;
-
-		//else if (signedDistanceEnd>=SEGMENT_LENGTH * 0.5f){
 			std::rotate(segments.begin(), segments.begin()+2, segments.end());
 			std::rotate(vertex_buffer_data.begin(),vertex_buffer_data.begin() + 2 * FLOATS_PER_SEGMENT,vertex_buffer_data.end());
 			for (int idx = SEGMENT_COUNT -2; idx < SEGMENT_COUNT; ++idx) {
 				CorridorSegment& prev = segments[idx - 1];
 				CorridorSegment& curr = segments[idx];
 				glm::vec3 nextPos ;
+				GridCell oldCell = worldToGrid(curr.position, SEGMENT_LENGTH);
+				cells.erase(oldCell);
 
 				float angleChange =0.0f;
 				float turnAngles[]={0.0f, 90.0f, -90.0f};
@@ -745,31 +802,15 @@ struct Corridor {
 				//segment.angleDegrees = abs(prev.angleDegrees + angleChange) ==360 ? 0.0f : prev.angleDegrees + angleChange;
 				curr.position = nextPos;
 
-		/*		float angleChange =0.0f;
-				if (idx > 0 && (rand() % 4 == 0)) {// Randomly turn left or right
-					angleChange =  (rand() % 2 == 0) ? 90.0f : -90.0f;
-				}
-				curr.angleDegrees = abs(prev.angleDegrees + angleChange) ==360 ? 0.0f : prev.angleDegrees + angleChange;
-				curr.position =prev.position+ getForward(prev.angleDegrees)*SEGMENT_LENGTH;
-		*/		/*
-						curr.angleDegrees = prev.angleDegrees + angleChange;
-						curr.position = prev.position + getForward(curr.angleDegrees -180.0f) * SEGMENT_LENGTH;
-		*/
 				glm::vec3 localFloorBL; glm::vec3 localFloorBR;glm::vec3 localFloorTR;glm::vec3 localFloorTL;
 				glm::vec3 localCeilBL; glm::vec3 localCeilBR; glm::vec3 localCeilTR; glm::vec3 localCeilTL;
 				computeSegmentVertices(curr,localFloorBL, localFloorBR,localFloorTR,localFloorTL,
 				localCeilBL, localCeilBR, localCeilTR, localCeilTL);
 				// Overwrite only segment `idx`'s existing 48 floats in place
 				size_t segIdx = static_cast<size_t>(idx);
+
 				writeSegmentVertices(curr, angleChange, segIdx * FLOATS_PER_SEGMENT);
 				writeSegmentColliders(segIdx);
-			//	updateSegmentOnGPU(segIdx);
-			}
-	/*		if (segments[SEGMENT_COUNT-1].hasMirror) {
-				std::rotate(mirror_vertex_buffer_data.begin(),mirror_vertex_buffer_data.begin()+4*3,mirror_vertex_buffer_data.end());
-			}*/
-			if (endSegment.hasMirror) {
-				std::rotate(mirror_vertex_buffer_data.begin(),mirror_vertex_buffer_data.begin()+4*3,mirror_vertex_buffer_data.end());
 			}
 			changed=true;
 		}
@@ -794,6 +835,13 @@ struct Corridor {
 				0,
 				normal_buffer_data.size() * sizeof(GLfloat),
 				normal_buffer_data.data()
+			);
+			glBindBuffer(GL_ARRAY_BUFFER, mirrorVertexBufferID);
+			glBufferSubData(
+				GL_ARRAY_BUFFER,
+				0,
+				mirror_vertex_buffer_data.size() * sizeof(GLfloat),
+				mirror_vertex_buffer_data.data()
 			);
 		}
 		return changed;

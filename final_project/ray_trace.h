@@ -26,6 +26,10 @@ struct Vec {        // Usage: time ./smallpt 5000 && xv image.ppm
 	double length()const { return sqrt(x*x + y*y + z*z); }
 	Vec operator%(const Vec&b) const{return Vec(y*b.z-z*b.y,z*b.x-x*b.z,x*b.y-y*b.x);}
 };
+inline std::ostream& operator<<(std::ostream& os, const Vec& v) {
+	os<<"Vec("<<v.x<<", "<<v.y<<", "<<v.z<<")";
+	return os;
+}
 
 struct Ray {
     Vec o, d;
@@ -133,11 +137,28 @@ inline int toInt(double x) {return int(pow(clamp(x), 1.0 / 2.2) * 255 + 0.5);}
             height = (p3 - p0).dot(v);
         }
 
+	void setPoints(const glm::vec3& m0, const glm::vec3& m1, const glm::vec3& m2, const glm::vec3& m3) {
+        	p0 = Vec(m0.x, m0.y, m0.z);
+        	p1 = Vec(m1.x, m1.y, m1.z);
+        	p2 = Vec(m2.x, m2.y, m2.z);
+        	p3 = Vec(m3.x, m3.y, m3.z);
+        	center = (p0 + p1 + p2 + p3) * 0.25;
+        	u = (p1 - p0).norm();
+        	v = (p3 - p0).norm();
+        	normal = (u % v).norm();
+        	width = (p1 - p0).dot(u);
+        	height = (p3 - p0).dot(v);
+        }
+
         Vec getPoint(double x, double y) const {
             return center+ u * ((x - 0.5) * width)+ v * ((y - 0.5) * height);
         }
     	void initialise() ;
     };
+inline std::ostream& operator<<(std::ostream& os, const Mirror& m) {
+	os<<"Mirror("<<m.p0<<", "<<m.p1<<", "<<m.p2<<", "<<m.p3<<")";
+	return os;
+}
 
 struct CPUTexture {
 	int width;
