@@ -63,7 +63,7 @@ void main()
     if (projCoords.x >= 0.0 && projCoords.x <= 1.0
         && projCoords.y >= 0.0 && projCoords.y <= 1.0
         && projCoords.z <= 1.0 && projCoords.z >= 0.0) {
-     /*   float bias =  1e-3;
+        float bias =  1e-3;
         shadow=0.0;
         float lightRadius= 10.0;
         vec2 texelSize = vec2(lightRadius) / textureSize(shadowMap, 0);
@@ -76,9 +76,7 @@ void main()
                 nb++;
             }
         }
-        shadow /=float(nb);*/
-        float shadowMapDepth = texture(shadowMap, projCoords.xy).r;
-        shadow = (currDepth >= shadowMapDepth + 1e-3) ? 0.2 : 1.0;
+        shadow /=float(nb);
     }
 
     // Lambertian lighting with shadow

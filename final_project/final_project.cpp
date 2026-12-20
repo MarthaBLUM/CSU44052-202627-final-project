@@ -1216,6 +1216,8 @@ bool collidesWithModels(const glm::vec3& playerPosition, float playerRadius = 25
 struct PostProcessBuffer {
 	GLuint fbo = 0;
 	GLuint colorTexture = 0;
+	GLuint normalTexture = 0;
+	GLuint depthTexture = 0;
 	GLuint depthRbo = 0;
 	GLuint quadVAO = 0;
 	GLuint quadVBO = 0;
@@ -1238,6 +1240,24 @@ struct PostProcessBuffer {
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, colorTexture, 0);
+
+		glGenTextures(1, &normalTexture);
+		glBindTexture(GL_TEXTURE_2D, normalTexture);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, nullptr);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, normalTexture, 0);
+
+		glGenTextures(1, &depthTexture);
+		glBindTexture(GL_TEXTURE_2D, depthTexture);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, width, height, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depthTexture, 0);
 
 		glGenRenderbuffers(1, &depthRbo);
 		glBindRenderbuffer(GL_RENDERBUFFER, depthRbo);
@@ -1279,6 +1299,8 @@ struct PostProcessBuffer {
 	}
 
 	void beginScenePass() const {
+		GLenum attachments[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+		glDrawBuffers(2, attachments);
 		glBindFramebuffer(GL_FRAMEBUFFER, fbo);
 		glViewport(0, 0, width, height);
 		glEnable(GL_DEPTH_TEST);
@@ -1294,7 +1316,13 @@ struct PostProcessBuffer {
 		glUseProgram(programID);
 		glActiveTexture(GL_TEXTURE0);
 		glBindTexture(GL_TEXTURE_2D, colorTexture);
+		glActiveTexture(GL_TEXTURE1);
+		glBindTexture(GL_TEXTURE_2D, normalTexture);
+		glActiveTexture(GL_TEXTURE2);
+		glBindTexture(GL_TEXTURE_2D, depthTexture);
 		glUniform1i(glGetUniformLocation(programID, "textureSampler"), 0);
+		glUniform1i(glGetUniformLocation(programID, "normalTexture"), 1);
+		glUniform1i(glGetUniformLocation(programID, "depthTexture"), 1);
 		glUniform1i(glGetUniformLocation(programID, "blurRadius"), blurRadius);
 		glUniform1f(glGetUniformLocation(programID, "threshold"), threshold);
 		glUniform1f(glGetUniformLocation(programID, "intensity"), intensity);
@@ -1311,15 +1339,14 @@ struct PostProcessBuffer {
 		glDeleteVertexArrays(1, &quadVAO);
 		glDeleteRenderbuffers(1, &depthRbo);
 		glDeleteTextures(1, &colorTexture);
+		glDeleteTextures(1, &normalTexture);
+		glDeleteTextures(1, &depthTexture);
 		glDeleteFramebuffers(1, &fbo);
 		if (programID != 0) glDeleteProgram(programID);
 	}
 };
 
 
-//TODO REMOVE CHRONO DEBUg
-#include <chrono>
-//END DEBUG
 int main(void)
 {
 	// Initialise GLFW
@@ -1386,7 +1413,7 @@ int main(void)
 
 	ShadowMap shadowMap(shadowMapWidth, shadowMapHeight);
 	PostProcessBuffer postProcess;
-	postProcess.init(shadowMapWidth,shadowMapHeight,"../final_project/postprocess.vert", "../final_project/bloom.frag");
+	postProcess.init(shadowMapWidth,shadowMapHeight,"../final_project/postprocess.vert", "../final_project/postprocess.frag");
 
 	// Camera setup
     glm::mat4 viewMatrix, projectionMatrix;
