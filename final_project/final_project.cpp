@@ -49,7 +49,6 @@ glm::vec3 lightIntensity = 15.0f * (8.0f * wave500 + 15.6f * wave600 + 18.4f * w
 glm::vec3 lightPosition(50.0f, 210.0f, 0.0f);
 
 // Animation
-static bool playAnimation = true;
 static float playbackSpeed = 1.0f;
 
 // Shadow mapping
@@ -1453,8 +1452,6 @@ int main(void)
 
 		//if (false){
 		if (corridors.recycleSegments()) {
-			//TODO REMOVE  DEBUG
-			std::cout << "RECYCLING CORRIDOR SEGMENT!" << std::endl;
 
 			// Update ray-tracing geometry to match the new positions
 			mirror.setMirrors(corridors.mirrors);
@@ -1505,14 +1502,12 @@ int main(void)
 
 		if ((frameCounter++ %3) ==0 && updateMirror) {
 			mirror.modelTriangles.clear();
-			if (monsterActive)
-				monster.buildRayTracingGeometry(monsterModelMatrix,mirror.modelTriangles);
+			monster.buildRayTracingGeometry(monsterModelMatrix,mirror.modelTriangles);
 			flashlight.buildRayTracingGeometry(flashLightModelMatrix, mirror.modelTriangles);
 
 			mirror.buildBVH();
 			mirror.updateLight();
 			mirror.updateReflection(eye_center);
-
 		}
 		if (saveDepth) {
 			std::string filename = "depth_camera.png";
@@ -1603,7 +1598,6 @@ static void key_callback(GLFWwindow *window, int key, int scancode, int action, 
 	lightPosition.x = lookat.x - lightOffsetDistance * cos(azimuthRad);
 	lightPosition.z = lookat.z - lightOffsetDistance * sin(azimuthRad);
 	lightPosition.y = lookat.y + 10.0f;
-//	lightPosition = lookat + glm::vec3(0.0f, 10.0f, 0.0f);
 	// Calculate forward and right vectors based on current view
 	glm::vec3 forward = glm::normalize(lookat - eye_center);
 	forward.y = 0.0f;
@@ -1612,41 +1606,24 @@ static void key_callback(GLFWwindow *window, int key, int scancode, int action, 
 	lightPosition = lookat + forward * 20.0f + glm::vec3(0.0f, 10.0f, 0.0f);
 	if (key == GLFW_KEY_W && (action == GLFW_REPEAT || action == GLFW_PRESS))
 	{
-		/*eye_center += forward * lightSpeed;
-		lookat += forward * lightSpeed;
-		lightPosition += forward * lightSpeed;*/
 		moveCamera(forward * lightSpeed);
 	}
 
 	if (key == GLFW_KEY_S && (action == GLFW_REPEAT || action == GLFW_PRESS))
 	{
-		/*eye_center -= forward * lightSpeed;
-		lookat -= forward * lightSpeed;
-		lightPosition -= forward * lightSpeed;*/
 		moveCamera(-forward * lightSpeed);
 	}
 
 	if (key == GLFW_KEY_A && (action == GLFW_REPEAT || action == GLFW_PRESS))
 	{
-		/*eye_center -= right * lightSpeed;
-		lookat -= right * lightSpeed;
-		lightPosition -= right * lightSpeed;
-		*/
 		moveCamera(-right * lightSpeed);
 	}
 
 	if (key == GLFW_KEY_D && (action == GLFW_REPEAT || action == GLFW_PRESS))
 	{
-		/*eye_center += right * lightSpeed;
-		lookat += right * lightSpeed;
-		lightPosition += right * lightSpeed;*/
 		moveCamera(right * lightSpeed);
 	}
-/*
-	eye_center.x = glm::clamp(eye_center.x, -260.0f, 260.0f);
-	eye_center.y = glm::clamp(eye_center.y, 10.0f, 500.0f);   // Keep above floor, below ceiling
-	eye_center.z = glm::clamp(eye_center.z, -260.0f, 260.0f);
-*/
+
 	if (key == GLFW_KEY_SPACE && (action == GLFW_REPEAT || action == GLFW_PRESS)){
 		saveDepth = true;
 	}
@@ -1655,21 +1632,20 @@ static void key_callback(GLFWwindow *window, int key, int scancode, int action, 
 	if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
 		glfwSetWindowShouldClose(window, GL_TRUE);
 }
-
 static void cursor_callback(GLFWwindow *window, double xpos, double ypos) {
 	if (xpos < 0 || xpos >= windowWidth || ypos < 0 || ypos > windowHeight)
 		return;
 
-	// Normalize to [0, 1]
-	float x = xpos / windowWidth;
-	float y = ypos / windowHeight;
+	// Normalize to [-1, 1] with Y up
+	float x = (static_cast<float>(xpos) / windowWidth) * 2.0f - 1.0f;
+	float y = 1.0f - (static_cast<float>(ypos) / windowHeight) * 2.0f;
 
-	// To [-1, 1] and flip y up
-	x = x * 2.0f - 1.0f;
-	y = 1.0f - y * 2.0f;
+	glm::vec3 viewForward = glm::normalize(lookat - eye_center);
+	glm::vec3 camRight = glm::normalize(glm::cross(viewForward, up));
+	glm::vec3 camUp = glm::normalize(glm::cross(camRight, viewForward));
 
-	const float scale = 250.0f;
-	lightPosition.x = x * scale;
-	lightPosition.y = y * scale + 298.0f;
-
+	const float followDistance = 120.0f;
+	const float span = 120.0f;
+	glm::vec3 anchor = eye_center + viewForward * followDistance;
+	lightPosition = anchor + camRight * (x * span) + camUp * (y * span);
 }
