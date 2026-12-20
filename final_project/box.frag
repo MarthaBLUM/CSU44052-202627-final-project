@@ -17,6 +17,8 @@ uniform vec3 spotlightDir;
 uniform float u_time;
 //for mirror
 uniform int isMirror;
+//uniform float threshold;
+//uniform float intensity;
 
 const float PI = 3.14159;
 
@@ -27,7 +29,7 @@ void main()
     float r = length(lightD);
     vec3 L = normalize(lightD);
     //spotlight
-    float angle = dot(L, -spotlightDir); //angle betwzen light ray and spotlightDir
+    float angle = dot(L, -spotlightDir); //angle between light ray and spotlightDir
     float innerCutoff = cos(radians(30.0));
     float outerCutoff = cos(radians(45.0));
     float spotlightFactor = smoothstep(outerCutoff, innerCutoff, angle);
@@ -61,7 +63,7 @@ void main()
     if (projCoords.x >= 0.0 && projCoords.x <= 1.0
         && projCoords.y >= 0.0 && projCoords.y <= 1.0
         && projCoords.z <= 1.0 && projCoords.z >= 0.0) {
-        float bias =  1e-3;
+     /*   float bias =  1e-3;
         shadow=0.0;
         float lightRadius= 10.0;
         vec2 texelSize = vec2(lightRadius) / textureSize(shadowMap, 0);
@@ -74,7 +76,9 @@ void main()
                 nb++;
             }
         }
-        shadow /=float(nb);
+        shadow /=float(nb);*/
+        float shadowMapDepth = texture(shadowMap, projCoords.xy).r;
+        shadow = (currDepth >= shadowMapDepth + 1e-3) ? 0.2 : 1.0;
     }
 
     // Lambertian lighting with shadow

@@ -195,28 +195,60 @@ Vec RayTracedMirror::radiance(const Ray& r, int depth, unsigned short* Xi) {
     Vec nl = n.dot(r.d) < 0 ? n : n * -1;
     double p = f.x > f.y && f.x > f.z ? f.x : f.y > f.z ? f.y : f.z;
 
-    if (++depth > 5) {
+    if (++depth > 3) {
         if (erand48(Xi) < p) f = f * (1.0 / p);
         else return e;
     }
     if (refl == DIFF) {// Diffuse reflection
-        double r1 = 2 * M_PI * erand48(Xi);
-        double r2 = erand48(Xi);
-        double r2s = sqrt(r2);
-        Vec w = nl;
-        Vec u = ((fabs(w.x) > 0.1 ? Vec(0,1) : Vec(1,0,0)) % w).norm();
-        Vec v = w % u;
-        Vec d = (u * cos(r1) * r2s + v * sin(r1) * r2s + w * sqrt(1-r2)).norm();
-        //tmp
-        Vec toLight = spheres[0].p - x;
-        double dist2 = toLight.dot(toLight);
-        double dist = sqrt(dist2);
-        Vec wi = toLight * (1.0 / dist);
-        double cosSurface = std::max(0.0, nl.dot(wi));
-        bool blocked = false;
-        Ray shadowRay(x + nl * 0.05, wi);
+        const Sphere& light = spheres[0];
+        const int shadowSamples = 1; // to keep FPS>=1
+        Vec direct(0, 0, 0);
+        //TODO CHECK SOFT SHADOW WORKS
+        for (int s=0; s<shadowSamples; s++) {
+            double r1 = 2 * M_PI * erand48(Xi);
+            double r2 = erand48(Xi);
+            double r2s = sqrt(r2);
+            double th = 2.0*M_PI*r1;
+            double phi=acos(2.0 * r2 - 1.0);
+            double r = light.rad * cbrt(r2s);
+            Vec samplePos = light.p + Vec(
+                r * sin(phi) * cos(th),
+                r * cos(phi),
+                r * sin(phi) * sin(th)
+            );
+            /*     Vec w = nl;
+                 Vec u = ((fabs(w.x) > 0.1 ? Vec(0,1) : Vec(1,0,0)) % w).norm();
+                 Vec v = w % u;
+                 Vec d = (u * cos(r1) * r2s + v * sin(r1) * r2s + w * sqrt(1-r2)).norm();
+                 //tmp
+                 Vec toLight = spheres[0].p - x;*/
+            Vec toLight = samplePos -x;
+            double dist2 = toLight.dot(toLight);
+            double dist = sqrt(dist2);
+            if (dist<=1e-6) continue;
+            Vec wi = toLight * (1.0 / dist);
+            double cosSurface = std::max(0.0, nl.dot(wi));
+            if (cosSurface<=0.0) continue;
+            bool blocked = false;
+            Ray shadowRay(x + nl * 0.05, wi);
+         double hitT = dist - 1e-4;
+            int hitId = -1, hitType = -1;
+            double hitU=0.0,hitV=0.0;
+            blocked = intersectBVH(shadowRay,hitT, hitId, hitType, hitU, hitV);
 
-        for (const Triangle& tri : triangles) {
+         /*      for (const Triangle& tri : triangles) {
+                double u, v;
+                double hit = tri.intersect(shadowRay, u, v);
+                if (hit > 1e-4 && hit < dist - 1e-4) {blocked = true; break;}
+            } */
+            if (!blocked) {
+                double attenuation = 1.0 / std::max(dist2, 1e-4);
+                direct = direct + light.e * (cosSurface * attenuation);
+            }
+        }
+        if (shadowSamples>0) direct = direct*(1.0/shadowSamples);
+
+  /*      for (const Triangle& tri : triangles) {
         	double u, v;
         	double hit = tri.intersect(shadowRay, u, v);
         	if (hit > 1e-4 && hit < dist - 1e-4) {blocked = true; break;}
@@ -225,7 +257,7 @@ Vec RayTracedMirror::radiance(const Ray& r, int depth, unsigned short* Xi) {
         if (!blocked && cosSurface > 0.0) {
         	double attenuation = 1.0 / dist2;
         	direct = spheres[0].e * (cosSurface * attenuation);
-        }
+        }*/
         return e + direct.mult(f);
     }
     if (refl == SPEC) { // Specular reflection
@@ -262,7 +294,6 @@ Vec RayTracedMirror::radiance(const Ray& r, int depth, unsigned short* Xi) {
 }
 
 void RayTracedMirror::updateLight() {
-    std::cout << "Update Light was called yay"<<std::endl;
     spheres[0].p = Vec(lightPosition.x,lightPosition.y,lightPosition.z);
     double scale = 1;
     spheres[0].e = Vec(lightIntensity.x * scale,lightIntensity.y * scale,lightIntensity.z * scale);
@@ -271,10 +302,7 @@ void RayTracedMirror::updateLight() {
 void RayTracedMirror::updateMirrorReflection(Mirror& mirror, const glm::vec3& eye_center) {
     Vec camOrigin(eye_center.x,eye_center.y,eye_center.z);
     const int samples=1;
-    std::cout << "Update Mirror Reflection started yay"<<std::endl;
-
-    std::cout << "Starting pixel calculations" << std::endl;
-    #pragma omp parallel for schedule(dynamic, 4)
+    #pragma omp parallel for schedule(static)
     for (int y = 0; y < mirror.textureHeight; ++y) {
         for (int x = 0; x < mirror.textureWidth; ++x) {
             int idx = (y * mirror.textureWidth + x) * 3;
@@ -316,8 +344,6 @@ void RayTracedMirror::updateMirrorReflection(Mirror& mirror, const glm::vec3& ey
         }
     }
 
-    std::cout << "Finished pixel calculations" << std::endl;
-
     glBindTexture(GL_TEXTURE_2D, mirror.textureID);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1); // fix row alignment for rgb buffer
 
@@ -334,23 +360,7 @@ void RayTracedMirror::updateMirrorReflection(Mirror& mirror, const glm::vec3& ey
                   << err << std::endl;
     }
 
-    std::cout << "Mirror texture ID: " << mirror.textureID << std::endl;
-    std::cout << "Centre pixel RGB: "
-              << mirror.pixelBuffer[
-                  ((mirror.textureHeight / 2) * mirror.textureWidth
-                   + mirror.textureWidth / 2) * 3
-              ] << ", "
-              << mirror.pixelBuffer[
-                  ((mirror.textureHeight / 2) * mirror.textureWidth
-                   + mirror.textureWidth / 2) * 3 + 1
-              ] << ", "
-              << mirror.pixelBuffer[
-                  ((mirror.textureHeight / 2) * mirror.textureWidth
-                   + mirror.textureWidth / 2) * 3 + 2
-              ] << std::endl;
     glBindTexture(GL_TEXTURE_2D, 0);
-
-    std::cout << "Finished updating mirror texture" << std::endl;
 }
 
 static bool intersectHelper(const Ray& ray, const Vec& boundsMin, const Vec& boundsMax, double maxT) {
@@ -446,7 +456,7 @@ int RayTracedMirror::buildBVHRecursive(int start, int end){
     int primitiveCount = end - start;
 
     // Leaf node
-    if (primitiveCount <= 4) {
+    if (primitiveCount <= 5) {
         bvhNodes[nodeIndex].firstTriIdx = start;
         bvhNodes[nodeIndex].count = primitiveCount;
         return nodeIndex;
@@ -489,16 +499,16 @@ int RayTracedMirror::buildBVHRecursive(int start, int end){
     return nodeIndex;
 }
 
-bool RayTracedMirror::intersectBVH(const Ray& ray,double& closestT,int& hitID,int& hitType,double& outU, double& outV)const{
+bool RayTracedMirror::intersectBVH(const Ray& ray,double& closestT,int& hitID,int& hitType,double& outU, double& outV, const double maxDist )const{
     if (bvhNodes.empty())return false;
     bool hit = false;
 
-    std::vector<int> stack;
-    stack.push_back(0);
+    int stack[64];int stackPtr = 0;
+    stack[stackPtr++]=0;
 
-    while (!stack.empty()) {
-        int nodeIndex = stack.back();
-        stack.pop_back();
+    while (stackPtr>0) {
+        int nodeIndex = stack[--stackPtr];
+      //  stack.pop_back();
 
         const BVHNode& node = bvhNodes[nodeIndex];
 
@@ -518,6 +528,7 @@ bool RayTracedMirror::intersectBVH(const Ray& ray,double& closestT,int& hitID,in
 
                 double u, v;
                 double d = tri.intersect(ray, u, v);
+                if (d>=maxDist || d<=0.0) continue;
 
                 if (d > 0 && d < closestT) {
                     closestT = d;
@@ -529,8 +540,8 @@ bool RayTracedMirror::intersectBVH(const Ray& ray,double& closestT,int& hitID,in
             }
         }
         else {
-            stack.push_back(node.left);
-            stack.push_back(node.right);
+            stack[stackPtr++] = node.left;
+            stack[stackPtr++] = node.right;
         }
     }
     return hit;

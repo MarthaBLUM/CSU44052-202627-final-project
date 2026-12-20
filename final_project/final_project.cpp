@@ -50,7 +50,7 @@ glm::vec3 lightPosition(50.0f, 210.0f, 0.0f);
 
 // Animation
 static bool playAnimation = true;
-static float playbackSpeed = 1.5f;
+static float playbackSpeed = 1.0f;
 
 // Shadow mapping
 static glm::vec3 lightUp(0, 1, 0);
@@ -326,7 +326,7 @@ struct Corridor {
 					}
 				}
 			}*/
-			addCorridorSegment(segment, angleChange);
+			addCorridorSegment(segment, angleChange,i);
 			segments.push_back(segment);
 		}
 		mirror.setMirrors(mirrors);
@@ -583,7 +583,7 @@ struct Corridor {
 		};
 		addMirror(mirrorVertices);
 	}
-	void addCorridorSegment(CorridorSegment& segment, float angleChange) {
+	void addCorridorSegment(CorridorSegment& segment, float angleChange, int ct=-1) {
 		bool addRightWall = angleChange <= 0.0f;
 		glm::vec3 localFloorBL; glm::vec3 localFloorBR;glm::vec3 localFloorTR;glm::vec3 localFloorTL;
 		glm::vec3 localCeilBL; glm::vec3 localCeilBR; glm::vec3 localCeilTR; glm::vec3 localCeilTL;
@@ -618,7 +618,7 @@ struct Corridor {
 			addSection(localFloorTL, localFloorTR, localCeilTL, localCeilTR, WALL);
 
 		}
-		segment.mirrorIdx = (rand() % 10 < 3) ? mirror_indices.size()/(4*3): -1;
+		segment.mirrorIdx = (ct==0 || rand() % 10 < 3) ? mirror_indices.size()/(4*3): -1;
 		if (segment.mirrorIdx>=0) {
 			std::vector<GLfloat> mirrorVertices;
 			if (angleChange==0.0f){
@@ -752,21 +752,6 @@ struct Corridor {
 					cells.insert(oldCell);
 					return false;
 				}
-			/*	float turnAngles[]={0.0f, 90.0f, -90.0f};
-				bool foundPos = false;
-
-				std::shuffle(std::begin(turnAngles), std::end(turnAngles), rng);
-				for (float turn:turnAngles) {
-					float candidate = normalizeAngle(prev.angleDegrees + turn);
-					nextPos = prev.position - getForward(prev.angleDegrees) *SEGMENT_LENGTH;
-					if (isPositionFree(nextPos - getForward(candidate)*SEGMENT_LENGTH, idx, idx+1)){ //position is free
-						angleChange=turn;
-						foundPos=true;
-						break;
-					}
-				}
-				if (!foundPos) return false;
-*/
 				curr.angleDegrees =  normalizeAngle(prev.angleDegrees - angleChange);
 				curr.position = nextPos;
 
@@ -798,24 +783,7 @@ struct Corridor {
 					cells.insert(oldCell);
 					return false;
 				}
-			/*	float turnAngles[]={0.0f, 90.0f, -90.0f};
-				bool foundPosition = false;
 
-				std::shuffle(std::begin(turnAngles), std::end(turnAngles), rng);
-				for (float turn:turnAngles) {
-					float candidate =  normalizeAngle(prev.angleDegrees + turn);
-					nextPos = prev.position + getForward(prev.angleDegrees)*SEGMENT_LENGTH;
-					if (isPositionFree(nextPos+ getForward(candidate)*SEGMENT_LENGTH, idx, idx+1)){ //position is free
-						angleChange=turn;
-						foundPosition=true;
-						break;
-					}
-				}
-				if (!foundPosition) {
-					std::cerr << "Could not find a free segment position\n";
-					return false;
-				}
-*/
 				curr.angleDegrees =  normalizeAngle(prev.angleDegrees + angleChange);
 				curr.position = nextPos;
 
@@ -1244,6 +1212,109 @@ bool collidesWithModels(const glm::vec3& playerPosition, float playerRadius = 25
 	}
 	return false;
 }
+
+struct PostProcessBuffer {
+	GLuint fbo = 0;
+	GLuint colorTexture = 0;
+	GLuint depthRbo = 0;
+	GLuint quadVAO = 0;
+	GLuint quadVBO = 0;
+	GLuint programID = 0;
+	int width = 0;
+	int height = 0;
+
+	void init(int w, int h, const char* vertPath, const char* fragPath) {
+		width = w;
+		height = h;
+
+		glGenFramebuffers(1, &fbo);
+		glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+
+		glGenTextures(1, &colorTexture);
+		glBindTexture(GL_TEXTURE_2D, colorTexture);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, nullptr);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, colorTexture, 0);
+
+		glGenRenderbuffers(1, &depthRbo);
+		glBindRenderbuffer(GL_RENDERBUFFER, depthRbo);
+		glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width, height);
+		glFramebufferRenderbuffer(GL_RENDERBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depthRbo);
+
+		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+			std::cerr << "Post-process framebuffer incomplete" << std::endl;
+		}
+		glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+		// Fullscreen quad: x, y in NDC [-1, 1], u, v in [0, 1]
+		const float quadVertices[] = {
+			-1.0f,  1.0f,  0.0f, 1.0f,
+			-1.0f, -1.0f,  0.0f, 0.0f,
+			 1.0f, -1.0f,  1.0f, 0.0f,
+
+			-1.0f,  1.0f,  0.0f, 1.0f,
+			 1.0f, -1.0f,  1.0f, 0.0f,
+			 1.0f,  1.0f,  1.0f, 1.0f
+		};
+
+		glGenVertexArrays(1, &quadVAO);
+		glGenBuffers(1, &quadVBO);
+		glBindVertexArray(quadVAO);
+		glBindBuffer(GL_ARRAY_BUFFER, quadVBO);
+		glBufferData(GL_ARRAY_BUFFER, sizeof(quadVertices), quadVertices, GL_STATIC_DRAW);
+
+		glEnableVertexAttribArray(0);
+		glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)0);
+		glEnableVertexAttribArray(1);
+		glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)(2 * sizeof(float)));
+		glBindVertexArray(0);
+
+		programID = LoadShadersFromFile(vertPath, fragPath);
+		if (programID == 0) {
+			std::cerr << "Failed to load post-process shaders." << std::endl;
+		}
+	}
+
+	void beginScenePass() const {
+		glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+		glViewport(0, 0, width, height);
+		glEnable(GL_DEPTH_TEST);
+		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+	}
+
+	void renderPostPass(int blurRadius) const {
+		glBindFramebuffer(GL_FRAMEBUFFER, 0);
+		glViewport(0, 0, width, height);
+		glDisable(GL_DEPTH_TEST);
+		glClear(GL_COLOR_BUFFER_BIT);
+
+		glUseProgram(programID);
+		glActiveTexture(GL_TEXTURE0);
+		glBindTexture(GL_TEXTURE_2D, colorTexture);
+		glUniform1i(glGetUniformLocation(programID, "textureSampler"), 0);
+		glUniform1i(glGetUniformLocation(programID, "blurRadius"), blurRadius);
+
+		glBindVertexArray(quadVAO);
+		glDrawArrays(GL_TRIANGLES, 0, 6);
+		glBindVertexArray(0);
+
+		glEnable(GL_DEPTH_TEST);
+	}
+
+	void cleanup() {
+		glDeleteBuffers(1, &quadVBO);
+		glDeleteVertexArrays(1, &quadVAO);
+		glDeleteRenderbuffers(1, &depthRbo);
+		glDeleteTextures(1, &colorTexture);
+		glDeleteFramebuffers(1, &fbo);
+		if (programID != 0) glDeleteProgram(programID);
+	}
+};
+
+
 //TODO REMOVE CHRONO DEBUg
 #include <chrono>
 //END DEBUG
@@ -1312,6 +1383,8 @@ int main(void)
 	corridors.mirrors = mirror.mirrors;
 
 	ShadowMap shadowMap(shadowMapWidth, shadowMapHeight);
+	PostProcessBuffer postProcess;
+	postProcess.init(shadowMapWidth,shadowMapHeight,"../final_project/postprocess.vert", "../final_project/bloom.frag");
 
 	// Camera setup
     glm::mat4 viewMatrix, projectionMatrix;
@@ -1330,6 +1403,7 @@ int main(void)
 	float time = 0.0f;			// Animation time
 	float fTime = 0.0f;			// Time for measuring fps
 	unsigned long frames = 0;
+	int frameCounter=0;
 
 	// Main loop
 	do
@@ -1352,8 +1426,6 @@ int main(void)
 		if (corridors.recycleSegments()) {
 			//TODO REMOVE  DEBUG
 			std::cout << "RECYCLING CORRIDOR SEGMENT!" << std::endl;
-			// Upload the repositioned vertices
-//			corridors.uploadBuffersToGPU();
 
 			// Update ray-tracing geometry to match the new positions
 			mirror.setMirrors(corridors.mirrors);
@@ -1367,35 +1439,27 @@ int main(void)
 		flashLightModelMatrix = glm::rotate(flashLightModelMatrix, glm::radians(-90.0f-viewAzimuth), glm::vec3(0.0f, 1.0f, 0.0f));
 		flashLightModelMatrix = scale(flashLightModelMatrix, glm::vec3(4,4,4));
 
-		float monsterScale = 40.0f;
+		float monsterScale = 150.0f;
 		float monsterPosY = monster.getModelMinY();
 		monsterPosY=- monsterPosY * monsterScale;
 		glm::mat4 monsterModelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, monsterPosY, -300.0f));
-		monsterModelMatrix = glm::rotate(monsterModelMatrix, glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
 		monsterModelMatrix = scale(monsterModelMatrix, glm::vec3(monsterScale, monsterScale, monsterScale));
 
 		modelColliders.clear();
-		float distToMonster = glm::distance(eye_center, glm::vec3(0.0f, monsterPosY, -300.0f));
+		modelColliders.push_back({glm::vec2(0.0f, -300.0f), 100.0f});
+		monsterAnimTimer += deltaTime;
 
-		if (monsterActive) {
-			modelColliders.push_back({glm::vec2(0.0f, -300.0f), 100.0f});
-		}
-		if (monsterActive && distToMonster < triggerDistance) {
-			monsterAnimTimer += deltaTime;
-			if (monsterAnimTimer >= monsterMaxAnimDuration) {
-				monsterActive = false; // Stop updating and rendering the alien
-			}
-		}
-
+		postProcess.beginScenePass();
 		shadowMap.initialize();
 		shadowMap.renderShadow(corridors.vertexArrayID, corridors.vertexBufferID, corridors.indexBufferID, corridors.combined_indices.size(), corridorModelMatrix, lightSpaceMatrix);
 		shadowMap.renderModelShadow(monsterModelMatrix, monster,lightSpaceMatrix);
 		shadowMap.renderModelShadow(flashLightModelMatrix, flashlight, lightSpaceMatrix);
 
+		postProcess.renderPostPass(20);
 		// camera view
-		glBindFramebuffer(GL_FRAMEBUFFER, 0);
+		//glBindFramebuffer(GL_FRAMEBUFFER, 0);
 		//glViewport(0, 0, windowWidth, windowHeight);
-		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+		//glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
 		// Rendering
 		viewMatrix = glm::lookAt(eye_center, lookat, up);
@@ -1405,37 +1469,21 @@ int main(void)
 		corridors.render(vp, corridorModelMatrix, lightSpaceMatrix, shadowMap.texture, currTime, lightDir);
 		flashlight.render(vp, flashLightModelMatrix, lightSpaceMatrix, shadowMap.texture, time, lightPosition, lightIntensity,lightDir);
 
-		if (monsterActive){
-			if (playAnimation) {
-				time += deltaTime * playbackSpeed;
-				monster.update(time * playbackSpeed);
-			}
-			monster.render(vp, monsterModelMatrix, lightSpaceMatrix, shadowMap.texture, time,lightPosition, lightIntensity,lightDir);
-		}
-		if (updateMirror) {
+		time += deltaTime * playbackSpeed;
+		monster.update(time * playbackSpeed);
+		monster.render(vp, monsterModelMatrix, lightSpaceMatrix, shadowMap.texture, time,lightPosition, lightIntensity,lightDir);
+
+
+		if ((frameCounter++ %3) ==0 && updateMirror) {
 			mirror.modelTriangles.clear();
 			if (monsterActive)
 				monster.buildRayTracingGeometry(monsterModelMatrix,mirror.modelTriangles);
 			flashlight.buildRayTracingGeometry(flashLightModelMatrix, mirror.modelTriangles);
-			auto start = std::chrono::high_resolution_clock::now();
 
 			mirror.buildBVH();
-
-			auto afterBVH = std::chrono::high_resolution_clock::now();
-
 			mirror.updateLight();
 			mirror.updateReflection(eye_center);
 
-			auto afterReflection = std::chrono::high_resolution_clock::now();
-
-			std::cout << "BVH: "
-				<< std::chrono::duration<double, std::milli>(afterBVH - start).count()
-				<< " ms\n";
-
-			std::cout << "Reflection: "
-				<< std::chrono::duration<double, std::milli>(afterReflection - afterBVH).count()
-				<< " ms\n";
-			updateMirror=false;
 		}
 		if (saveDepth) {
 			std::string filename = "depth_camera.png";
@@ -1471,6 +1519,7 @@ int main(void)
 	flashlight.cleanup();
 	monster.cleanup();
 	corridors.cleanup();
+	postProcess.cleanup();
 
 	// Close OpenGL window and terminate GLFW
 	glfwTerminate();

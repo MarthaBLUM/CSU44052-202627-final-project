@@ -178,7 +178,7 @@ struct RayTracedMirror {
 
 	int buildBVHRecursive(int start, int end);
 	void buildBVH();
-	bool intersectBVH(const Ray& ray, double& closestT, int& hitID,int& hitType, double& outU, double& outV) const;
+	bool intersectBVH(const Ray& ray, double& closestT, int& hitID,int& hitType, double& outU, double& outV, double maxDist = 1500.0f) const;
 
 	//------- Setters -------//
 	void setMirrors(const std::vector<Mirror>& newMirrors) {mirrors=newMirrors;}
