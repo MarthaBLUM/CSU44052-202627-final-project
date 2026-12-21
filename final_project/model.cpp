@@ -77,8 +77,6 @@ static glm::mat4 getNodeTransform(const tinygltf::Node& node) {
 	std::vector<Model::SkinObject> Model::prepareSkinning(const tinygltf::Model &model) {
 		std::vector<SkinObject> skinObjects;
 
-		// In our Blender exporter, the default number of joints that may influence a vertex is set to 4, just for convenient implementation in shaders.
-
 		for (size_t i = 0; i < model.skins.size(); i++) {
 			SkinObject skinObject;
 
@@ -104,20 +102,13 @@ static glm::mat4 getNodeTransform(const tinygltf::Node& node) {
 			skinObject.globalJointTransforms.resize(skin.joints.size());
 			skinObject.jointMatrices.resize(skin.joints.size());
 
-			// ----------------------------------------------
-			// TODO: your code here to compute joint matrices
-			// ----------------------------------------------
-			int skeletonRoot=skin.skeleton; //roout index
-
-			if (skeletonRoot < 0) {
-				std::cout << "No explicit skeleton root provided!" << std::endl;
-			}
-			else {
-				std::cout << "Skeleton root: "
-						  << skeletonRoot
-						  << " Name: "
-						  << model.nodes[skeletonRoot].name
-						  << std::endl;
+			// Compute joint matrices
+			int skeletonRoot=-1; //root index
+			for (int jointIndex: skin.joints) {
+				if (model.nodes[jointIndex].name=="root") {
+					skeletonRoot=jointIndex;
+					break;
+				}
 			}
 
 			if (skeletonRoot==-1) skeletonRoot=skin.joints[0];
@@ -286,11 +277,11 @@ static glm::mat4 getNodeTransform(const tinygltf::Node& node) {
 		}
 	}
 
+	/** Recomputes all skin objects
+	 *
+	 * @param nodeTransforms
+	 */
 	void Model::updateSkinning(const std::vector<glm::mat4> &nodeTransforms) {
-
-		// -------------------------------------------------
-		// TODO: Recompute joint matrices
-		// -------------------------------------------------
 		//loop through all skin objects
 		for (size_t i=0; i<model.skins.size();i ++) {
 			const tinygltf::Skin &skin = model.skins[i];
@@ -316,11 +307,6 @@ static glm::mat4 getNodeTransform(const tinygltf::Node& node) {
 	}
 
 	void Model::update(float time) {
-
-		// -------------------------------------------------
-		// TODO: your code here
-		// -------------------------------------------------
-
 		if (model.animations.size() > 0) {
 			const tinygltf::Animation &animation = model.animations[0];
 			const AnimationObject &animationObject = animationObjects[0];
@@ -470,8 +456,7 @@ void Model::bindMesh(std::vector<PrimitiveObject> &primitiveObjects,
 				size = accessor.type;
 			}
 
-			// TODO: Remember to set the vaa index according to
-			// the buffer in the vertex shader.
+			// Set the vaa index according to the buffer in the vertex shader.
 			int vaa = -1;
 			std::cout << "Attrib: " << attrib.first << std::endl;
 			if (attrib.first.compare("POSITION") == 0) vaa = 0;
@@ -517,7 +502,6 @@ void Model::bindMesh(std::vector<PrimitiveObject> &primitiveObjects,
 				// Load image from file
 				tinygltf::Image &image = model.images[tex.source];
 
-
 				glGenTextures(1, &texid);
 				glBindTexture(GL_TEXTURE_2D, texid);
 
@@ -528,7 +512,6 @@ void Model::bindMesh(std::vector<PrimitiveObject> &primitiveObjects,
 				glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 				glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
-				std::cout << "Image components: " << image.component << std::endl;
 				GLenum format = GL_RGBA;
 				if (image.component == 1) {
 					format = GL_RED;
@@ -908,5 +891,4 @@ void Model::buildRayTracingGeometry(const glm::mat4& modelMatrix, std::vector<Tr
 	};
 	for (int rootNode : scene.nodes)
 		visitNode(rootNode, glm::mat4(1.0f));
-	std::cout << "Alien ray-tracing triangles: " << targetTriangles.size() << std::endl;
 }

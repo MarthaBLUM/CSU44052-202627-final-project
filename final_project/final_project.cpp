@@ -11,6 +11,7 @@
 
 #include <render/shader.h>
 
+#include <optional>
 #include <vector>
 #include <set>
 #include <iostream>
@@ -197,6 +198,7 @@ int countOpenNeighbors(const GridCell& cell, const std::set<GridCell>& occupied)
 
 static const float FLOOR_Y= 0.0f;
 static const float CEILING_Y=500.0f;
+static const int MAX_SPIONS = 4;
 
 struct Corridor {
 	std::mt19937 rng{std::random_device{}()};
@@ -244,10 +246,13 @@ struct Corridor {
 	GLuint timeLocationID;
 	GLuint isMirrorID;
 
+	const float NO_SPIONY = -500.0f;
+
 	struct CorridorSegment {
 		glm::vec3 position;
 		float angleDegrees;
 		int mirrorIdx;
+		glm::vec3 spionPos; // y= NO_SPION_Y when there's no SPION model in this segment
 	};
 
 	Material wallMaterial{ DIFF, Vec(0,0,0), Vec(1, 1, 1), 0 };
@@ -273,16 +278,11 @@ struct Corridor {
 		return {sin(rad), 0.0f, -cos(rad)};
 	}
 
-	double getSegmentDistance(const CorridorSegment& segment, const glm::vec3& player) {
-		glm::vec3 forward = getForward(segment.angleDegrees);
-		glm::vec3 diff = player-segment.position;
-		return glm::dot(diff, forward);
-	}
-
-	void createInitialSegments(RayTracedMirror& mirror){
+	std::vector<glm::vec3> createInitialSegments(RayTracedMirror& mirror){
 		segments.clear();
 		wallColliders.clear();
 		cells.clear();
+		std::vector<glm::vec3> res{};
 
 		addSection({WORLD_ORIGIN_LENGTH, FLOOR_Y, -WORLD_ORIGIN_LENGTH},
 		{-WORLD_ORIGIN_LENGTH, FLOOR_Y,-WORLD_ORIGIN_LENGTH},
@@ -309,27 +309,17 @@ struct Corridor {
 					segment.angleDegrees=normalizeAngle(prev.angleDegrees+angleChange);
 				}
 			}
-
-		/*	if (i > 0 ) {
-				float turnAngles[]={0.0f, 90.0f, -90.0f};
-
-				std::shuffle(std::begin(turnAngles), std::end(turnAngles), rng);
-				for (float turn: turnAngles) {
-					float candidate = normalizeAngle(prev.angleDegrees + turn);
-					glm::vec3 nextPos = prev.position + getForward(prev.angleDegrees)*SEGMENT_LENGTH;
-					if (isPositionFree(nextPos+ getForward(candidate)*SEGMENT_LENGTH)){ //position is free
-						angleChange=turn;
-						segment.angleDegrees = abs(candidate) == 360 ? 0.0f : candidate;
-						segment.position = nextPos;
-						break;
-					}
-				}
-			}*/
 			addCorridorSegment(segment, angleChange,i);
 			segments.push_back(segment);
+			segment.spionPos.y= NO_SPIONY;
+			if (rand()%4 == 0) {
+				segment.spionPos = chooseSpionPos(segment.position);
+				res.push_back(segment.spionPos);
+			}
 		}
 		mirror.setMirrors(mirrors);
 		mirror.setTriangles(getRayTracePlanes());
+		return res;
 	}
 
 	void uploadBuffersToGPU() {
@@ -724,11 +714,21 @@ struct Corridor {
 		}
 		return found;
 	}
+	glm::vec3 chooseSpionPos(glm::vec3 currentPos) {
+		return {
+			currentPos.x+ (rand()%2 == 0 ? -SEGMENT_LENGTH/2.0f*0.8f : SEGMENT_LENGTH/2.0f*0.8f),
+			currentPos.y,
+			currentPos.z+ (rand()%2 == 0 ? -SEGMENT_LENGTH/2.0f*0.8f : SEGMENT_LENGTH/2.0f*0.8f),
+		};
+	}
 
-
-	bool recycleSegments () {
+	struct SegmentResult {
+		bool changed;
+		std::vector<glm::vec3> spionPositions;
+	};
+	SegmentResult recycleSegments () {
 		//return false;
-		bool changed=false;
+		SegmentResult res{};
 		CorridorSegment startSegment = segments[1];
 		CorridorSegment endSegment = segments[SEGMENT_COUNT-2];
 		glm::vec3 triggerStart = startSegment.position ;
@@ -749,7 +749,7 @@ struct Corridor {
 				float angleChange =0.0f;
 				if (!chooseNextStep(prev.position, prev.angleDegrees, -1.0f, nextPos,angleChange)) {
 					cells.insert(oldCell);
-					return false;
+					return res;
 				}
 				curr.angleDegrees =  normalizeAngle(prev.angleDegrees - angleChange);
 				curr.position = nextPos;
@@ -763,9 +763,13 @@ struct Corridor {
 				size_t segIdx = static_cast<size_t>(idx);
 				writeSegmentVertices(curr, -angleChange, segIdx * FLOATS_PER_SEGMENT, true);
 				writeSegmentColliders(segIdx);
+				curr.spionPos.y=NO_SPIONY;
+				if (rand()%4 == 0) {
+					curr.spionPos = chooseSpionPos(curr.position);
+					res.spionPositions.push_back(curr.spionPos);
+				}
 			}
-
-			changed=true;
+			res.changed=true;
 		}
 		else if (isInside(triggerEnd)){
 			std::rotate(segments.begin(), segments.begin()+2, segments.end());
@@ -780,7 +784,7 @@ struct Corridor {
 				float angleChange =0.0f;
 				if (!chooseNextStep(prev.position, prev.angleDegrees, 1.0f, nextPos,angleChange)) {
 					cells.insert(oldCell);
-					return false;
+					return res;
 				}
 
 				curr.angleDegrees =  normalizeAngle(prev.angleDegrees + angleChange);
@@ -795,10 +799,16 @@ struct Corridor {
 
 				writeSegmentVertices(curr, angleChange, segIdx * FLOATS_PER_SEGMENT);
 				writeSegmentColliders(segIdx);
+				curr.spionPos.y=NO_SPIONY;
+				if (rand()%4 == 0) {
+					curr.spionPos = chooseSpionPos(curr.position);
+					res.spionPositions.push_back(curr.spionPos);
+				}
 			}
-			changed=true;
+
+			res.changed=true;
 		}
-		if (changed) {
+		if (res.changed) {
 			// Recalculate normals for the complete, rotated vertex array.
 			normal_buffer_data.resize(vertex_buffer_data.size());
 			loadNormalBuffer(vertex_buffer_data, normal_buffer_data);
@@ -828,7 +838,7 @@ struct Corridor {
 				mirror_vertex_buffer_data.data()
 			);
 		}
-		return changed;
+		return res;
 	}
 	std::vector<Triangle> getRayTracePlanes() const {
         std::vector<Triangle> triangles;
@@ -873,7 +883,7 @@ struct Corridor {
         return triangles;
     }
 
-	void initialise(RayTracedMirror& mirror) {
+	std::vector<glm::vec3> initialise(RayTracedMirror& mirror) {
 		glGenVertexArrays(1, &vertexArrayID);
 		glBindVertexArray(vertexArrayID);
 
@@ -886,7 +896,7 @@ struct Corridor {
 		glGenBuffers(1, &mirrorUvBufferID);
 		glGenBuffers(1, &mirrorIndexBufferID);
 
-		createInitialSegments(mirror);
+		std::vector<glm::vec3> res = createInitialSegments(mirror);
 
 		// Set up mirror data and BVH
 		mirror.setMirrors(mirrors);
@@ -915,6 +925,7 @@ struct Corridor {
 		shadowMapID = glGetUniformLocation(programID, "shadowMap");
 		timeLocationID = glGetUniformLocation(programID, "u_time");
 		isMirrorID = glGetUniformLocation(programID, "isMirror");
+		return res;
 	}
 
 	void render(glm::mat4 cameraMatrix, glm::mat4 modelMatrix, glm::mat4 lightSpaceMatrix, GLuint shadowMapTexture, float time, glm::vec3 spotlightDir) {
@@ -1404,7 +1415,15 @@ int main(void)
 	Model flashlight;
 	flashlight.initialize("flashlight");
 	Model monster;
-	monster.initialize("monster");
+	monster.initialize("manpig");
+	std::vector<Model> spions(MAX_SPIONS);
+	for (int i=0; i<MAX_SPIONS; i++) {
+		spions[i].initialize("spion");
+	}
+	float spionScale = 0.8f;
+	float spionPosY = -spions[0].getModelMinY()* spionScale;
+
+
 
 	mirror.initialise();
 	mirror.buildBVH();
@@ -1421,7 +1440,6 @@ int main(void)
 	// Set eye location
     updateCameraPos();
 
-	bool monsterActive = true;
 	float monsterAnimTimer = 0.0f;
 	const float monsterMaxAnimDuration = 1.0f; // monster model's animation length
 	float triggerDistance = 50.0f;          // Distance at which the alien triggers
@@ -1451,11 +1469,11 @@ int main(void)
 		glm::mat4 lightSpaceMatrix = lightProjection * lightView;
 
 		//if (false){
-		if (corridors.recycleSegments()) {
-
+		if (corridors.recycleSegments().changed) {
 			// Update ray-tracing geometry to match the new positions
 			mirror.setMirrors(corridors.mirrors);
 			mirror.setTriangles(corridors.getRayTracePlanes());
+
 			updateMirror = true;
 		}
 
@@ -1480,7 +1498,25 @@ int main(void)
 		shadowMap.renderModelShadow(monsterModelMatrix, monster,lightSpaceMatrix);
 		shadowMap.renderModelShadow(flashLightModelMatrix, flashlight, lightSpaceMatrix);
 
-		// camera view
+		std::vector<glm::vec3> activeSpionPos;
+		for (const auto& seg: corridors.segments) {
+			if (seg.spionPos.y > corridors.NO_SPIONY) activeSpionPos.push_back(seg.spionPos);
+		}
+		size_t activecount = std::min(spions.size(), activeSpionPos.size());
+		std::cout << "Active spions: " << activeSpionPos.size() << " (rendering " << activecount << ")" << std::endl;
+
+		std::vector<glm::mat4> spionModelMatrix;
+		spionModelMatrix.reserve(activecount);
+		for (int i=0; i< activecount ; i++) {
+			glm::vec3 pos = activeSpionPos.at(i);
+			glm::mat4 tmpModelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(pos.x, spionPosY, pos.z));
+			tmpModelMatrix  = glm::rotate(tmpModelMatrix , glm::radians(145.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+			tmpModelMatrix  = glm::rotate(tmpModelMatrix , glm::radians(180.0f), glm::vec3(1.0f, 0.0f, 0.0f)); //fix pigeon being upside down
+			tmpModelMatrix  = scale(tmpModelMatrix , glm::vec3(spionScale, spionScale, spionScale));
+
+			shadowMap.renderModelShadow(tmpModelMatrix , spions[i], lightSpaceMatrix);
+			spionModelMatrix.push_back(tmpModelMatrix);
+		}// camera view
 		//glBindFramebuffer(GL_FRAMEBUFFER, 0);
 		//glViewport(0, 0, windowWidth, windowHeight);
 		//glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -1497,6 +1533,9 @@ int main(void)
 		time += deltaTime * playbackSpeed;
 		monster.update(time * playbackSpeed);
 		monster.render(vp, monsterModelMatrix, lightSpaceMatrix, shadowMap.texture, time,lightPosition, lightIntensity,lightDir);
+
+		for (int i=0; i<spionModelMatrix.size(); i++)
+			spions.at(i).render(vp,spionModelMatrix.at(i),lightSpaceMatrix, shadowMap.texture, time,lightPosition,lightIntensity,lightDir);
 		postProcess.renderPostPass(4, 0.31f,1.5f);
 
 
@@ -1504,6 +1543,8 @@ int main(void)
 			mirror.modelTriangles.clear();
 			monster.buildRayTracingGeometry(monsterModelMatrix,mirror.modelTriangles);
 			flashlight.buildRayTracingGeometry(flashLightModelMatrix, mirror.modelTriangles);
+			for (int i=0; i<spionModelMatrix.size(); i++)
+				spions.at(i).buildRayTracingGeometry(spionModelMatrix.at(i),mirror.modelTriangles);
 
 			mirror.buildBVH();
 			mirror.updateLight();

@@ -301,7 +301,7 @@ void RayTracedMirror::updateLight() {
 
 void RayTracedMirror::updateMirrorReflection(Mirror& mirror, const glm::vec3& eye_center) {
     Vec camOrigin(eye_center.x,eye_center.y,eye_center.z);
-    const int samples=1;
+    const int samples=2;
     #pragma omp parallel for schedule(static)
     for (int y = 0; y < mirror.textureHeight; ++y) {
         for (int x = 0; x < mirror.textureWidth; ++x) {
