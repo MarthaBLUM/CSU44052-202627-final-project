@@ -597,15 +597,15 @@ struct Corridor {
 		}
 	}
 
-	void writeSegmentColliders(size_t segIdx) {
-		const size_t COLLIDERS_PER_SEGMENT = 2;
-		size_t segFloatOffset = segIdx * FLOATS_PER_SEGMENT;
-		size_t colOffset = segIdx * COLLIDERS_PER_SEGMENT;
+	static constexpr size_t WORLD_WALL_COLLIDERS = 4;
+	static constexpr size_t COLLIDERS_PER_SEGMENT = 2;
 
-		// Quad 2 is at quadIdx = 2, Quad 3 is at quadIdx = 3
+	void writeSegmentColliders(size_t segIdx) {
+		size_t segFloatOffset = segIdx * FLOATS_PER_SEGMENT;
+		size_t colOffset = WORLD_WALL_COLLIDERS + segIdx * COLLIDERS_PER_SEGMENT; // 4 World wall colliders
+
 		for (size_t w = 0; w < 2; ++w) {
-			size_t quadIdx = 2 + w;
-			size_t p0Float = segFloatOffset + quadIdx * FLOATS_PER_QUAD;
+			size_t p0Float = segFloatOffset + w * FLOATS_PER_QUAD + INIT_FLOATS;
 			wallColliders[colOffset + w] = {
 				glm::vec2(vertex_buffer_data[p0Float], vertex_buffer_data[p0Float + 2]),
 				glm::vec2(vertex_buffer_data[p0Float + 3], vertex_buffer_data[p0Float + 5])
@@ -632,18 +632,28 @@ struct Corridor {
 		float turnAngles[3] = {0.0f, 90.0f, -90.0f};
 		std::shuffle(std::begin(turnAngles), std::end(turnAngles), rng);
 
+		const float halfWorld = WORLD_ORIGIN_LENGTH * 0.5f;
+		const float borderMargin = SEGMENT_LENGTH * 2.0f;
+		const float safeLimit = halfWorld - borderMargin;
+		const float warnLimit = safeLimit - SEGMENT_LENGTH * 2.0f;
+
 		glm::vec3 nextPos = basePos + getForward(baseAngleDegrees) * (stepSign * SEGMENT_LENGTH);
+		if (std::abs(nextPos.x) > safeLimit || std::abs(nextPos.z) > safeLimit)
+			return false;
 		bool found = false;
-		int bestScore = -1;
+		int bestScore = std::numeric_limits<int>::min();
 
 		for (float turn : turnAngles) {
 			float candidateAngle = normaliseAngle(baseAngleDegrees + stepSign * turn);
 			glm::vec3 lookaheadPos = nextPos + getForward(candidateAngle) * (stepSign * SEGMENT_LENGTH);
+			if (std::abs(lookaheadPos.x) > safeLimit || std::abs(lookaheadPos.z) > safeLimit)
+				continue;
 			GridCell lookaheadCell = worldToGrid(lookaheadPos, SEGMENT_LENGTH);
-
 			if (cells.find(lookaheadCell) != cells.end()) continue;
 
 			int openNeighbors = countOpenNeighbors(lookaheadCell, cells);
+			float maxCoord = std::max(std::abs(lookaheadPos.x), std::abs(lookaheadPos.z));
+			if (maxCoord>warnLimit) openNeighbors -= (maxCoord - warnLimit)*2.0f;
 			if (!found || openNeighbors > bestScore) {
 				found = true;
 				bestScore = openNeighbors;
@@ -682,6 +692,7 @@ struct Corridor {
 		if (isInside(triggerStart)){
 			std::rotate(segments.begin(), segments.end()-2, segments.end());
 			std::rotate(vertex_buffer_data.begin()+ INIT_FLOATS,vertex_buffer_data.end() - 2 * FLOATS_PER_SEGMENT,vertex_buffer_data.end());
+			std::rotate(wallColliders.begin()+WORLD_WALL_COLLIDERS, wallColliders.end()-2*COLLIDERS_PER_SEGMENT, wallColliders.end());
 			for (int idx = 1; idx>=0; --idx) {
 				CorridorSegment& curr = segments[idx];
 				CorridorSegment& prev =  segments[idx+1];
@@ -717,6 +728,7 @@ struct Corridor {
 		else if (isInside(triggerEnd)){
 			std::rotate(segments.begin(), segments.begin()+2, segments.end());
 			std::rotate(vertex_buffer_data.begin()+INIT_FLOATS,vertex_buffer_data.begin()+INIT_FLOATS + 2 * FLOATS_PER_SEGMENT,vertex_buffer_data.end());
+			std::rotate(wallColliders.begin()+WORLD_WALL_COLLIDERS, wallColliders.begin()+WORLD_WALL_COLLIDERS+2*COLLIDERS_PER_SEGMENT, wallColliders.end());
 			for (int idx = SEGMENT_COUNT -2; idx < SEGMENT_COUNT; ++idx) {
 				CorridorSegment& prev = segments[idx - 1];
 				CorridorSegment& curr = segments[idx];
