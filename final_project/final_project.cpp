@@ -46,7 +46,7 @@ static float zFar = 10000.0f;
 const glm::vec3 wave500(0.0f, 255.0f, 146.0f);
 const glm::vec3 wave600(255.0f, 190.0f, 0.0f);
 const glm::vec3 wave700(205.0f, 0.0f, 0.0f);
-glm::vec3 lightIntensity = 15.0f * (8.0f * wave500 + 15.6f * wave600 + 18.4f * wave700);
+glm::vec3 lightIntensity = 25.0f * (8.0f * wave500 + 15.6f * wave600 + 18.4f * wave700);
 glm::vec3 lightPosition(50.0f, 210.0f, 0.0f);
 
 // Animation
@@ -724,6 +724,7 @@ struct Corridor {
 	struct SegmentResult {
 		bool changed;
 		glm::vec3 triggeredPos;
+		bool frontRecycle; // to know how to recycle alien;
 		std::vector<glm::vec3> alienPositions;
 	};
 	static const int RECYCLE_NB_SEGMENTS = 5;
@@ -763,12 +764,13 @@ struct Corridor {
 				float incomingAngle = normaliseAngle(prev.angleDegrees - prev.angleChange);
 				float backwardHeading = prev.angleDegrees;
 				float angleChange = 0.0f;
-				// nextPos = prev.position - getForward(backwardHeading) * SEGMENT_LENGTH;
 				bool chosen = chooseNextStep(prev.position, incomingAngle, -1.0f, nextPos, angleChange, cells);
 				float newAng = normaliseAngle(backwardHeading + angleChange+180.0f);
-
+				size_t oldIdx = static_cast<size_t>(RECYCLE_NB_SEGMENTS - 1 - idx);
 				if (!chosen) {
-					cells.insert(oldCells[2-idx]);
+					if (oldIdx < oldCells.size()) {
+						cells.insert(oldCells[oldIdx]);
+					}
 					return res;
 				}
 
@@ -799,11 +801,12 @@ struct Corridor {
 				}
 			}
 			res.changed=true;
+			res.frontRecycle=false;
 		}
 		else if (isInside(triggerEnd)){
 			res.triggeredPos = segments[SEGMENT_COUNT-RECYCLE_SENSITIVTY-1].position;
 			std::vector<GridCell> oldCells{};
-			for (int idx = 0; idx < 3; ++idx) {
+			for (int idx = 0; idx < RECYCLE_NB_SEGMENTS; ++idx) {
 				GridCell oldCell = worldToGrid(segments[idx].position, SEGMENT_LENGTH);
 				oldCells.push_back(oldCell);
 				cells.erase(oldCell);
@@ -828,8 +831,11 @@ struct Corridor {
 									<< worldToGrid(nextPos, SEGMENT_LENGTH).x << "," << worldToGrid(nextPos, SEGMENT_LENGTH).z << ")"
 									<< " angleChange=" << angleChange
 									<< " newAng=" << normaliseAngle(prev.angleDegrees + angleChange) << std::endl;
+				size_t oldIdx = static_cast<size_t>(idx - (SEGMENT_COUNT - RECYCLE_NB_SEGMENTS));
 				if (!chosen) {
-					cells.insert(oldCells[idx-(SEGMENT_COUNT-3)]);
+					if (oldIdx < oldCells.size()) {
+						cells.insert(oldCells[oldIdx]);
+					}
 					return res;
 				}
 
@@ -841,7 +847,7 @@ struct Corridor {
 				glm::vec3 localCeilBL; glm::vec3 localCeilBR; glm::vec3 localCeilTR; glm::vec3 localCeilTL;
 				computeSegmentVertices(curr,localFloorBL, localFloorBR,localFloorTR,localFloorTL,
 				localCeilBL, localCeilBR, localCeilTR, localCeilTL);
-				// Overwrite only segment `idx`'s existing 48 floats in place
+				// Overwrite only segment existing floats
 				size_t segIdx = static_cast<size_t>(idx);
 
 				writeSegmentVertices(curr, segIdx * FLOATS_PER_SEGMENT);
@@ -852,7 +858,7 @@ struct Corridor {
 					curr.spionPos = chooseSpionPos(curr.position);
 				}
 			}
-
+			res.frontRecycle=true;
 			res.changed=true;
 		}
 		if (res.changed) {
@@ -1465,10 +1471,13 @@ int main(void)
 	manpig.initialize("manpig");
 	float manpigScale = 150.0f;
 	glm::vec3 manpigPos = {0.0f,-manpig.getModelMinY()*manpigScale,0.0f};
-	Model monster;
-	monster.initialize("monster");
+	std::vector<Model> monsters(2);
+	for (Model& monster: monsters) monster.initialize("monster");
 	float monsterScale = 100.0f;
-	glm::vec3 monsterPos = {0.0f,-monster.getModelMinY()*monsterScale,0.0f};
+	std::vector<glm::vec3>monstersPos = {
+		{50.0f,-monsters[0].getModelMinY()*monsterScale,-80.0f},
+		{-150.0f,-monsters[1].getModelMinY()*monsterScale,100.0f}
+	};
 
 	std::vector<Model> spions(MAX_SPIONS);
 	for (int i=0; i<MAX_SPIONS; i++) {
@@ -1476,8 +1485,6 @@ int main(void)
 	}
 	float spionScale = 0.8f;
 	float spionPosY = -spions[0].getModelMinY()* spionScale;
-
-
 
 	mirror.initialise();
 	mirror.buildBVH();
@@ -1493,10 +1500,6 @@ int main(void)
 
 	// Set eye location
     updateCameraPos();
-
-	float manpigAnimTimer = 0.0f;
-	const float manpigMaxAnimDuration = 1.0f; // manpig model's animation length
-	float triggerDistance = 50.0f;          // Distance at which the monster triggers
 
 	// Time and frame rate tracking
 	static double lastTime = glfwGetTime();
@@ -1536,25 +1539,36 @@ int main(void)
 			mirror.setTriangles(corridors.getRayTracePlanes());
 			manpigPos.x = res.triggeredPos.x - 100.0F*lightDir.x; manpigPos.z = res.triggeredPos.z - 100.0F*lightDir.z;
 			glm::vec3 tmp = res.alienPositions[rand()% res.alienPositions.size()];
-			monsterPos.x = tmp.x; monsterPos.z=tmp.z;
+			std::swap(monstersPos[0],monstersPos[1]);
+			if (res.frontRecycle) {
+				monstersPos[1].x= tmp.x; monstersPos[1].z=tmp.z;
+			}else {
+				monstersPos[0].x= tmp.x; monstersPos[0].z=tmp.z;
+			}
 			updateMirror = true;
 		}
 		glm::mat4 manpigModelMatrix = glm::translate(glm::mat4(1.0f), manpigPos);
 		manpigModelMatrix = scale(manpigModelMatrix, glm::vec3(manpigScale, manpigScale, manpigScale));
 
-		glm::mat4 monsterModelMatrix = glm::translate(glm::mat4(1.0f), monsterPos);
-		monsterModelMatrix = scale(monsterModelMatrix, glm::vec3(monsterScale, monsterScale, monsterScale));
-
 		modelColliders.clear();
 		modelColliders.push_back({glm::vec2(manpigPos.x, manpigPos.z), 100.0f});
-		modelColliders.push_back({glm::vec2(monsterPos.x, monsterPos.z), 80.0f});
-		manpigAnimTimer += deltaTime;
+		for (glm::vec3 monsterPos : monstersPos)
+			modelColliders.push_back({glm::vec2(monsterPos.x, monsterPos.z), 80.0f});
 
 		shadowMap.initialize();
 		shadowMap.renderShadow(corridors.vertexArrayID, corridors.vertexBufferID, corridors.indexBufferID, corridors.combined_indices.size(), corridorModelMatrix, lightSpaceMatrix);
 		shadowMap.renderModelShadow(manpigModelMatrix, manpig,lightSpaceMatrix);
 		shadowMap.renderModelShadow(flashLightModelMatrix, flashlight, lightSpaceMatrix);
-		shadowMap.renderModelShadow(monsterModelMatrix, monster, lightSpaceMatrix);
+
+		std::vector<glm::mat4 >monsterModelMatrix ;
+		monsterModelMatrix.reserve(2);
+		for (int i=0; i<2; i++ ) {
+			glm::vec3 pos = monstersPos.at(i);
+			glm::mat4 tmpModelMatrix = glm::translate(glm::mat4(1.0f), pos);
+			tmpModelMatrix  = scale(tmpModelMatrix , glm::vec3(monsterScale, monsterScale, monsterScale));
+			shadowMap.renderModelShadow(tmpModelMatrix, monsters.at(i), lightSpaceMatrix);
+			monsterModelMatrix.push_back(tmpModelMatrix);
+		}
 
 		std::vector<glm::vec3> activeSpionPos;
 		for (const auto& seg: corridors.segments) {
@@ -1589,9 +1603,10 @@ int main(void)
 		time += deltaTime * playbackSpeed;
 		manpig.update(time * playbackSpeed);
 		manpig.render(vp, manpigModelMatrix, lightSpaceMatrix, shadowMap.texture, time,lightPosition, lightIntensity,lightDir);
-		monster.update(time*playbackSpeed);
-		monster.render(vp,monsterModelMatrix,lightSpaceMatrix,shadowMap.texture,time,lightPosition,lightIntensity,lightDir);
-		for (int i=0; i<spionModelMatrix.size(); i++)
+		for (int i=0; i<2;i++) {
+			monsters.at(i).update(time*playbackSpeed);
+			monsters.at(i).render(vp,monsterModelMatrix.at(i),lightSpaceMatrix,shadowMap.texture,time,lightPosition,lightIntensity,lightDir);
+		}for (int i=0; i<spionModelMatrix.size(); i++)
 			spions.at(i).render(vp,spionModelMatrix.at(i),lightSpaceMatrix, shadowMap.texture, time,lightPosition,lightIntensity,lightDir);
 		postProcess.renderPostPass(4, 0.31f,1.5f);
 
