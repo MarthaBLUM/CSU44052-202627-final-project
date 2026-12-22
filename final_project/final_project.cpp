@@ -252,7 +252,7 @@ struct Corridor {
 		glm::vec3 position;
 		float angleDegrees;
 		float angleChange;
-		int mirrorIdx;
+		int mirrorIdx=-1;
 		glm::vec3 spionPos; // y= NO_SPION_Y when there's no SPION model in this segment
 	};
 
@@ -269,7 +269,7 @@ struct Corridor {
 	std::set<GridCell> cells;
 	std::vector<WallCollider> wallColliders;
 	std::vector<CorridorSegment> segments;
-	static constexpr int SEGMENT_COUNT = 9;
+	static constexpr int SEGMENT_COUNT = 14;
 	static constexpr float SEGMENT_LENGTH= 500.0f;
 	static constexpr float WORLD_ORIGIN_LENGTH=10000.0f;
 	static constexpr float FLOORCEIL_UV_SCALE= WORLD_ORIGIN_LENGTH*2/500.0f;
@@ -607,7 +607,7 @@ struct Corridor {
 			addSection(localFloorTL, localFloorTR, localCeilTL, localCeilTR, WALL);
 
 		}
-		segment.mirrorIdx = (ct==0 || rand() % 10 < 3) ? mirror_indices.size()/(4*3): -1;
+		segment.mirrorIdx = (ct==0 || rand() % 10 < 3) ?  static_cast<int>(mirrors.size()): -1;
 		if (segment.mirrorIdx>=0) {
 			if (segment.angleChange==0.0f){
 				addRightWall = rand()%2 == 0;
@@ -726,11 +726,13 @@ struct Corridor {
 		glm::vec3 triggeredPos;
 		std::vector<glm::vec3> alienPositions;
 	};
+	static const int RECYCLE_NB_SEGMENTS = 5;
+	static const int RECYCLE_SENSITIVTY = 3;
 	SegmentResult recycleSegments () {
 		//return false;
 		SegmentResult res{};
-		CorridorSegment startSegment = segments[2];
-		CorridorSegment endSegment = segments[SEGMENT_COUNT-3];
+		CorridorSegment startSegment = segments[RECYCLE_SENSITIVTY-1];
+		CorridorSegment endSegment = segments[SEGMENT_COUNT-RECYCLE_SENSITIVTY];
 		glm::vec3 triggerStart = startSegment.position ;
 		glm::vec3 triggerEnd = endSegment.position ;
 /*		std::cout << "eye: " << eye_center.x << ", " << eye_center.z
@@ -738,22 +740,22 @@ struct Corridor {
 		  */
 
 		if (isInside(segments[0].position) || isInside(triggerStart)){
-			res.triggeredPos = segments[3].position;
+			res.triggeredPos = segments[RECYCLE_SENSITIVTY+1].position;
 			std::vector<GridCell> oldCells{};
-			for (int idx = SEGMENT_COUNT - 3; idx < SEGMENT_COUNT; ++idx) {
+			for (int idx = SEGMENT_COUNT - RECYCLE_NB_SEGMENTS; idx < SEGMENT_COUNT; ++idx) {
 				GridCell oldCell = worldToGrid(segments[idx].position, SEGMENT_LENGTH);
 				oldCells.push_back(oldCell);
 				cells.erase(oldCell);
 			}
 
-			std::rotate(segments.begin(), segments.end()-3, segments.end());
-			std::rotate(vertex_buffer_data.begin()+ INIT_FLOATS,vertex_buffer_data.end() - 3* FLOATS_PER_SEGMENT,vertex_buffer_data.end());
-			std::rotate(wallColliders.begin()+WORLD_WALL_COLLIDERS, wallColliders.end()-3*COLLIDERS_PER_SEGMENT, wallColliders.end());
+			std::rotate(segments.begin(), segments.end()-RECYCLE_NB_SEGMENTS, segments.end());
+			std::rotate(vertex_buffer_data.begin()+ INIT_FLOATS,vertex_buffer_data.end() - RECYCLE_NB_SEGMENTS* FLOATS_PER_SEGMENT,vertex_buffer_data.end());
+			std::rotate(wallColliders.begin()+WORLD_WALL_COLLIDERS, wallColliders.end()-RECYCLE_NB_SEGMENTS*COLLIDERS_PER_SEGMENT, wallColliders.end());
 			std::cout << "[BACK RECYCLE] eye=(" << eye_center.x << "," << eye_center.z << ")"
-				<< " anchor(seg3)=(" << segments[3].position.x << "," << segments[3].position.z
-				<< ") ang=" << segments[3].angleDegrees
+				<< " anchor(seg3)=(" << segments[RECYCLE_NB_SEGMENTS+1].position.x << "," << segments[3].position.z
+				<< ") ang=" << segments[RECYCLE_NB_SEGMENTS+1].angleDegrees
 				<< " cells=" << cells.size() << std::endl;
-			for (int idx = 2; idx>=0; --idx) {
+			for (int idx = RECYCLE_NB_SEGMENTS-1; idx>=0; --idx) {
 				CorridorSegment& curr = segments[idx];
 				CorridorSegment& prev =  segments[idx+1];
 				glm::vec3 nextPos;
@@ -765,22 +767,10 @@ struct Corridor {
 				bool chosen = chooseNextStep(prev.position, incomingAngle, -1.0f, nextPos, angleChange, cells);
 				float newAng = normaliseAngle(backwardHeading + angleChange+180.0f);
 
-					/*GridCell oldCell = worldToGrid(curr.position, SEGMENT_LENGTH);
-				cells.erase(oldCell);
-*/
-			/*	float prevIncomingAngle = normaliseAngle(prev.angleDegrees - prev.angleChange);
-				float backwardHeading = normaliseAngle(prevIncomingAngle + 180.0f);
-				float angleChange = 0.0f;
-
-				bool chosen = chooseNextStep(prev.position, backwardHeading, 1.0f, nextPos, angleChange, cells);
-				float newAng = normaliseAngle(backwardHeading + angleChange);
-			*/
-
 				if (!chosen) {
 					cells.insert(oldCells[2-idx]);
 					return res;
 				}
-				//nextPos = prev.position - getForward(incomingAngle) * SEGMENT_LENGTH;
 
 				curr.angleDegrees =  incomingAngle;
 				curr.position = nextPos;
@@ -798,11 +788,6 @@ struct Corridor {
 					<< " nextPos=(" << nextPos.x << "," << nextPos.z << ")"
 					<< std::endl;
 
-			/*	glm::vec3 localFloorBL; glm::vec3 localFloorBR;glm::vec3 localFloorTR;glm::vec3 localFloorTL;
-				glm::vec3 localCeilBL; glm::vec3 localCeilBR; glm::vec3 localCeilTR; glm::vec3 localCeilTL;
-				computeSegmentVertices(curr,localFloorBL, localFloorBR,localFloorTR,localFloorTL,
-				localCeilBL, localCeilBR, localCeilTR, localCeilTL);
-*/
 				// Overwrite only segment `idx`'s existing floats in place
 				size_t segIdx = static_cast<size_t>(idx);
 				writeSegmentVertices(curr, segIdx * FLOATS_PER_SEGMENT, true);
@@ -816,7 +801,7 @@ struct Corridor {
 			res.changed=true;
 		}
 		else if (isInside(triggerEnd)){
-			res.triggeredPos = segments[SEGMENT_COUNT-4].position;
+			res.triggeredPos = segments[SEGMENT_COUNT-RECYCLE_SENSITIVTY-1].position;
 			std::vector<GridCell> oldCells{};
 			for (int idx = 0; idx < 3; ++idx) {
 				GridCell oldCell = worldToGrid(segments[idx].position, SEGMENT_LENGTH);
@@ -824,13 +809,13 @@ struct Corridor {
 				cells.erase(oldCell);
 			}
 			std::cout << "[FWD RECYCLE] eye=(" << eye_center.x << "," << eye_center.z << ")"
-				<< " anchor(seg5)=(" << segments[SEGMENT_COUNT-4].position.x << "," << segments[SEGMENT_COUNT-4].position.z
-				<< ") ang=" << segments[SEGMENT_COUNT-4].angleDegrees
+				<< " anchor(seg5)=(" << segments[SEGMENT_COUNT-(RECYCLE_NB_SEGMENTS+1)].position.x << "," << segments[SEGMENT_COUNT-(RECYCLE_NB_SEGMENTS+1)].position.z
+				<< ") ang=" << segments[SEGMENT_COUNT-(RECYCLE_NB_SEGMENTS+1)].angleDegrees
 				<< " cells=" << cells.size() << std::endl;
-			std::rotate(segments.begin(), segments.begin()+3, segments.end());
-			std::rotate(vertex_buffer_data.begin()+INIT_FLOATS,vertex_buffer_data.begin()+INIT_FLOATS + 3 * FLOATS_PER_SEGMENT,vertex_buffer_data.end());
-			std::rotate(wallColliders.begin()+WORLD_WALL_COLLIDERS, wallColliders.begin()+WORLD_WALL_COLLIDERS+3*COLLIDERS_PER_SEGMENT, wallColliders.end());
-			for (int idx = SEGMENT_COUNT -3; idx < SEGMENT_COUNT; ++idx) {
+			std::rotate(segments.begin(), segments.begin()+RECYCLE_NB_SEGMENTS, segments.end());
+			std::rotate(vertex_buffer_data.begin()+INIT_FLOATS,vertex_buffer_data.begin()+INIT_FLOATS + RECYCLE_NB_SEGMENTS * FLOATS_PER_SEGMENT,vertex_buffer_data.end());
+			std::rotate(wallColliders.begin()+WORLD_WALL_COLLIDERS, wallColliders.begin()+WORLD_WALL_COLLIDERS+RECYCLE_NB_SEGMENTS*COLLIDERS_PER_SEGMENT, wallColliders.end());
+			for (int idx = SEGMENT_COUNT -RECYCLE_NB_SEGMENTS; idx < SEGMENT_COUNT; ++idx) {
 				CorridorSegment& prev = segments[idx - 1];
 				CorridorSegment& curr = segments[idx];
 				glm::vec3 nextPos ;
