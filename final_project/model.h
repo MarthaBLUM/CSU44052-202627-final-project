@@ -73,6 +73,7 @@ struct Model {
     struct PrimitiveObject {
         GLuint vao;
         std::map<int, GLuint> vbos;
+        int rayTraceTextureIndex=-1; // store the texture on the cpu
         GLuint textureID; //need to bind texture-> store it in object, otherwise openGL won't know chich it is and uses the birdbox one which was bound before
     };
     std::vector<PrimitiveObject> primitiveObjects;
@@ -83,14 +84,14 @@ struct Model {
 
     // initalising the model
     bool loadModel(tinygltf::Model &model, const char *filename);
-    void initialize(const std::string& modelName);
+    void initialize(const std::string& modelName,RayTracedMirror& mirror);
     unsigned int getIndex(const tinygltf::Model& model, const tinygltf::Accessor& accessor, size_t index);
     void bindMesh(std::vector<PrimitiveObject> &primitiveObjects,
-                tinygltf::Model &model, tinygltf::Mesh &mesh);
+                tinygltf::Model &model, tinygltf::Mesh &mesh,RayTracedMirror& mirror);
 
     void bindModelNodes(std::vector<PrimitiveObject> &primitiveObjects,
-                        tinygltf::Model &model,tinygltf::Node &node);
-    std::vector<PrimitiveObject> bindModel(tinygltf::Model &model);
+                        tinygltf::Model &model,tinygltf::Node &node,RayTracedMirror& mirror);
+    std::vector<PrimitiveObject> bindModel(tinygltf::Model &model,RayTracedMirror& mirror);
 
     // Rendering the model
     void drawMesh(const std::vector<PrimitiveObject> &primitiveObjects,

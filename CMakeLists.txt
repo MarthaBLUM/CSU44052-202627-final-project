@@ -24,6 +24,8 @@ add_executable(final_project
         final_project/gltf_impl.cpp
         final_project/ray_trace.cpp
         final_project/render/shader.cpp
+        final_project/corridor.cpp
+        final_project/corridor.h
 )
 target_link_libraries(final_project
         ${OPENGL_LIBRARY}

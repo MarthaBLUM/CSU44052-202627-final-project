@@ -205,12 +205,9 @@ static glm::mat4 getNodeTransform(const tinygltf::Node& node) {
 					} else {
 						std::cout << "Unsupport accessor type ..." << std::endl;
 					}
-
 				}
-
 				animationObject.samplers.push_back(samplerObject);
 			}
-
 			animationObjects.push_back(animationObject);
 		}
 		return animationObjects;
@@ -237,18 +234,13 @@ static glm::mat4 getNodeTransform(const tinygltf::Node& node) {
 			// Calculate current animation time (wrap if necessary)
 			const std::vector<float> &times = animationObject.samplers[channel.sampler].input;
 			float animationTime = fmod(time, times.back());
-
-			// ----------------------------------------------------------
-			// TODO: Find a keyframe for getting animation data
-			// ----------------------------------------------------------
+			// Find a keyframe for getting animation data
 			int keyframeIndex = findKeyframeIndex(times, animationTime);
 
 			const unsigned char *outputPtr = &outputBuffer.data[outputBufferView.byteOffset + outputAccessor.byteOffset];
 			const float *outputBuf = reinterpret_cast<const float*>(outputPtr);
 
-			// -----------------------------------------------------------
-			// TODO: Add interpolation for smooth animation
-			// -----------------------------------------------------------
+			// Add interpolation for smooth animation
 			float t0= times[keyframeIndex]; float t1 = times[keyframeIndex+1];
 			float interpolationVal = (animationTime-t0)/(t1-t0);
 
@@ -288,7 +280,7 @@ static glm::mat4 getNodeTransform(const tinygltf::Node& node) {
 
 			int hipsJointIndex=-1; //roout index
 			for (int jointIndex: skin.joints) {
-				if (model.nodes[jointIndex].name=="Hips") {
+				if (model.nodes[jointIndex].name=="root") {
 					hipsJointIndex=jointIndex;
 					break;
 				}
@@ -303,7 +295,6 @@ static glm::mat4 getNodeTransform(const tinygltf::Node& node) {
 				skinObjects[i].jointMatrices[j] = globalTransforms[nodeIndex] * skinObjects[i].inverseBindMatrices[j];
 			}
 		}
-
 	}
 
 	void Model::update(float time) {
@@ -319,13 +310,11 @@ static glm::mat4 getNodeTransform(const tinygltf::Node& node) {
 
 			updateAnimation(model, animation, animationObject, time, nodeTransforms);
 			updateSkinning(nodeTransforms);
-			// ----------------------------------------------
-			// TODO: Recompute global transforms at each node
+			// Recompute global transforms at each node
 			// using the updated node transforms above
-			// ----------------------------------------------
 			int hipsJointIndex=-1; //roout index
 			for (int jointIndex: skin.joints) {
-				if (model.nodes[jointIndex].name=="Hips") {
+				if (model.nodes[jointIndex].name=="root") {
 					hipsJointIndex=jointIndex;
 					break;
 				}
@@ -357,12 +346,12 @@ bool Model::loadModel(tinygltf::Model &model, const char *filename) {
 
     return res;
 }
-void Model::initialize(const std::string& modelName) {
+void Model::initialize(const std::string& modelName,RayTracedMirror& mirror) {
     std::string path = "../final_project/model/" + modelName + "/"+modelName+".gltf";
     if (!loadModel(model, path.c_str())) { return; }
 
     // Prepare buffers for rendering
-    primitiveObjects = bindModel(model);
+    primitiveObjects = bindModel(model,mirror);
 
 	// Prepare joint matrices
 	skinObjects = prepareSkinning(model);
@@ -411,7 +400,7 @@ unsigned int Model::getIndex(const tinygltf::Model& model,const tinygltf::Access
 Vec extractVec(glm::vec3 v){ return Vec(v.x, v.y, v.z);}
 
 void Model::bindMesh(std::vector<PrimitiveObject> &primitiveObjects,
-				tinygltf::Model &model, tinygltf::Mesh &mesh) {
+				tinygltf::Model &model, tinygltf::Mesh &mesh, RayTracedMirror& mirror) {
 
 	std::map<int, GLuint> vbos;
 	for (size_t i = 0; i < model.bufferViews.size(); ++i) {
@@ -461,8 +450,6 @@ void Model::bindMesh(std::vector<PrimitiveObject> &primitiveObjects,
 			std::cout << "Attrib: " << attrib.first << std::endl;
 			if (attrib.first.compare("POSITION") == 0) vaa = 0;
 			if (attrib.first.compare("TEXCOORD_0") == 0) vaa = 1;
-			//I added normal attribute to my models with blender app that computed them
-			// use it for shadows
 			if (attrib.first.compare("NORMAL") == 0) vaa = 2;
 			if (attrib.first.compare("JOINTS_0") == 0) vaa = 3;
 			if (attrib.first.compare("WEIGHTS_0") == 0) vaa = 4;
@@ -483,7 +470,7 @@ void Model::bindMesh(std::vector<PrimitiveObject> &primitiveObjects,
 
 		// Texture mapping
 		GLuint texid=0;
-		int textureIndex=-1;
+		int primitiveRayTraceTexIndex = -1;
 		if (model.textures.size() > 0) {
 			// FIXME: Use material's baseColor
 			int baseColourIndex =0;
@@ -535,7 +522,25 @@ void Model::bindMesh(std::vector<PrimitiveObject> &primitiveObjects,
 				// Load image to OpenGL texture buffer
 				glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, image.width, image.height, 0, format, type, &image.image.at(0));
 
-				textureIndex=tex.source;
+				if ( image.width > 0 && image.height > 0 && !image.image.empty()) {
+					CPUTexture cpuTex;
+					cpuTex.width = image.width;
+					cpuTex.height = image.height;
+					int channels = image.component > 0 ? image.component : 4;
+					cpuTex.pixels.resize(static_cast<size_t>(image.width) * image.height * 3);
+
+					for (int p = 0; p < image.width * image.height; ++p) {
+						size_t src = static_cast<size_t>(p) * channels;
+						size_t dst = static_cast<size_t>(p) * 3;
+						cpuTex.pixels[dst + 0] = src + 0 < image.image.size() ? image.image[src + 0] : 0;
+						cpuTex.pixels[dst + 1] = (channels >= 2 && src + 1 < image.image.size()) ? image.image[src + 1] : cpuTex.pixels[dst + 0];
+						cpuTex.pixels[dst + 2] = (channels >= 3 && src + 2 < image.image.size()) ? image.image[src + 2] : cpuTex.pixels[dst + 0];
+					}
+
+					mirror.textures.push_back(std::move(cpuTex));
+					primitiveRayTraceTexIndex = static_cast<int>(mirror.textures.size() - 1);
+				}
+
 				// Mipmapping
 				//glGenerateMipmap(GL_TEXTURE_2D);
 
@@ -548,28 +553,29 @@ void Model::bindMesh(std::vector<PrimitiveObject> &primitiveObjects,
 		primitiveObject.vao = vao;
 		primitiveObject.vbos = vbos;
 		primitiveObject.textureID = texid;
+		primitiveObject.rayTraceTextureIndex = primitiveRayTraceTexIndex;
 		primitiveObjects.push_back(primitiveObject);
 
 		glBindVertexArray(0);
 	}
 }
 void Model::bindModelNodes(std::vector<PrimitiveObject> &primitiveObjects,
-						tinygltf::Model &model,tinygltf::Node &node) {
+						tinygltf::Model &model,tinygltf::Node &node,RayTracedMirror& mirror) {
 
 		// Bind buffers for the current mesh at the node
 		if ((node.mesh >= 0) && (node.mesh < model.meshes.size())) {
-			bindMesh(primitiveObjects, model, model.meshes[node.mesh]);
+			bindMesh(primitiveObjects, model, model.meshes[node.mesh], mirror);
 		}
 
 		// Recursive into children nodes
 		for (size_t i = 0; i < node.children.size(); i++) {
 			assert((node.children[i] >= 0) && (node.children[i] < model.nodes.size()));
-			bindModelNodes(primitiveObjects, model, model.nodes[node.children[i]]);
+			bindModelNodes(primitiveObjects, model, model.nodes[node.children[i]],mirror);
 		}
 
 	}
 
-	std::vector<Model::PrimitiveObject> Model::bindModel(tinygltf::Model &model) {
+	std::vector<Model::PrimitiveObject> Model::bindModel(tinygltf::Model &model,RayTracedMirror& mirror) {
 		std::vector<PrimitiveObject> primitiveObjects;
 		if (model.scenes.empty()) return primitiveObjects;
 		int sceneIndex = model.defaultScene;
@@ -579,7 +585,7 @@ void Model::bindModelNodes(std::vector<PrimitiveObject> &primitiveObjects,
 		const tinygltf::Scene &scene = model.scenes[sceneIndex];
 		for (size_t i = 0; i < scene.nodes.size(); ++i) {
 			assert((scene.nodes[i] >= 0) && (scene.nodes[i] < model.nodes.size()));
-			bindModelNodes(primitiveObjects, model, model.nodes[scene.nodes[i]]);
+			bindModelNodes(primitiveObjects, model, model.nodes[scene.nodes[i]],mirror);
 		}
 
 		return primitiveObjects;
@@ -746,8 +752,11 @@ glm::vec3 skinVertex(const glm::vec3& position,const glm::ivec4& joints,const gl
 	return glm::vec3(worldPosition);
 }
 void Model::extractMeshFromTinyGLTF(const tinygltf::Model& gltfModel, const tinygltf::Mesh& mesh,const glm::mat4& worldTransform,
-    const std::vector<glm::mat4>& jointMatrices, int defaultTextureIndex,std::vector<Triangle>& targetTriangles){
-    for (const auto& primitive : mesh.primitives) {
+    const std::vector<glm::mat4>& jointMatrices, int defaultTextureIndex,
+    std::vector<Triangle>& targetTriangles){
+    for (size_t i=0; i< mesh.primitives.size(); i++) {
+    	const auto& primitive = mesh.primitives[i];
+    //	size_t currentPrimObjIdx = primitiveCursor++;
         if (primitive.mode != TINYGLTF_MODE_TRIANGLES && primitive.mode != -1) continue;
         // vertex positions
         auto posIt = primitive.attributes.find("POSITION");
@@ -854,11 +863,15 @@ void Model::extractMeshFromTinyGLTF(const tinygltf::Model& gltfModel, const tiny
 
         // Resolve material texture to the glTF IMAGE index
         int textureIndex = defaultTextureIndex;
+    	/*if (currentPrimObjIdx < primitiveObjects.size() &&
+		   primitiveObjects[currentPrimObjIdx].rayTraceTextureIndex >= 0) {
+    		textureIndex = primitiveObjects[currentPrimObjIdx].rayTraceTextureIndex;
+		   }*/
         if (primitive.material >= 0 &&primitive.material < static_cast<int>(gltfModel.materials.size())) {
         	const auto& material = gltfModel.materials[primitive.material];
         	int gltfTextureIndex = material.pbrMetallicRoughness.baseColorTexture.index;
             if (gltfTextureIndex >= 0 && gltfTextureIndex < static_cast<int>(gltfModel.textures.size())) {
-                textureIndex = gltfModel.textures[gltfTextureIndex].source;
+                textureIndex = defaultTextureIndex;
             }
         }
         // add to ray-tracing triangles
@@ -873,6 +886,7 @@ void Model::buildRayTracingGeometry(const glm::mat4& modelMatrix, std::vector<Tr
 	const tinygltf::Scene& scene = model.scenes[sceneIndex];
 
 	// visit recursively nodes in the sczene
+	size_t primitiveCursor=0;
 	std::function<void(int, const glm::mat4&)> visitNode;
 	visitNode = [&](int nodeIndex, const glm::mat4& parentTransform) {
 		if (nodeIndex < 0 ||nodeIndex >= static_cast<int>(model.nodes.size())) return;
@@ -884,7 +898,7 @@ void Model::buildRayTracingGeometry(const glm::mat4& modelMatrix, std::vector<Tr
 			if (node.skin >= 0 && node.skin < static_cast<int>(skinObjects.size())) {
 				jointMatrices = skinObjects[node.skin].jointMatrices;
 			}
-			extractMeshFromTinyGLTF(model, model.meshes[node.mesh], modelMatrix * nodeWorldTransform, jointMatrices, 0,targetTriangles);
+			extractMeshFromTinyGLTF(model, model.meshes[node.mesh], modelMatrix * nodeWorldTransform, jointMatrices, -1,targetTriangles);
 		}
 		for (int childIndex : node.children)
 			visitNode(childIndex, nodeWorldTransform);
