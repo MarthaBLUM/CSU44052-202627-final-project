@@ -204,10 +204,7 @@ struct RayTracedMirror {
     void updateMirrorReflection(Mirror& mirror, const glm::vec3& eye_center) ;
 
 	void updateReflection(const glm::vec3& eye_center) {
-    std::cout << "Update Reflection started yay"<<std::endl;
-
 	    for (Mirror &m: mirrors) updateMirrorReflection(m, eye_center);
-		std::cout << "Update Reflection ended yay"<<std::endl;
     }
 
     void cleanup() {

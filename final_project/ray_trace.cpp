@@ -409,11 +409,6 @@ void RayTracedMirror::buildBVH(){
     }
 
     buildBVHRecursive(0, (int)bvhPrimitives.size());
-
-    std::cout << "BVH built with "
-              << bvhPrimitives.size() << " triangles and "
-              << bvhNodes.size() << " nodes."
-              << std::endl;
 }
 
 int RayTracedMirror::buildBVHRecursive(int start, int end){

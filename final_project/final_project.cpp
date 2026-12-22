@@ -251,6 +251,7 @@ struct Corridor {
 	struct CorridorSegment {
 		glm::vec3 position;
 		float angleDegrees;
+		float angleChange;
 		int mirrorIdx;
 		glm::vec3 spionPos; // y= NO_SPION_Y when there's no SPION model in this segment
 	};
@@ -308,19 +309,21 @@ struct Corridor {
 		for (int i = 0; i < SEGMENT_COUNT; ++i){
 			CorridorSegment prev = {};
 			if (i>0) prev = segments.back();
-			CorridorSegment segment;
+			CorridorSegment segment{};
 			segment.position = prev.position;
 			segment.angleDegrees=prev.angleDegrees;
 
 			if (i==0) cells.insert(worldToGrid(segment.position, SEGMENT_LENGTH));
 			else {
 				glm::vec3 nextPos;
-				if (chooseNextStep(prev.position, prev.angleDegrees, 1.0f,nextPos, angleChange)) {
+				if (chooseNextStep(prev.position, prev.angleDegrees, 1.0f,nextPos, angleChange, cells)) {
 					segment.position=nextPos;
+					segment.angleChange=angleChange;
 					segment.angleDegrees=normaliseAngle(prev.angleDegrees+angleChange);
 				}
 			}
-			addCorridorSegment(segment, angleChange,i);
+			std::cout <<"segment "<<i<<" postion: "<<segment.position.x <<", "<<segment.position.z<<std::endl;
+			addCorridorSegment(segment,i);
 			segments.push_back(segment);
 			segment.spionPos.y= NO_SPIONY;
 			if (rand()%4 == 0) {
@@ -485,8 +488,9 @@ struct Corridor {
 	static constexpr size_t FLOATS_PER_SEGMENT = WALLS_PER_SEGMENT * FLOATS_PER_QUAD; // 48 floats
 	static constexpr size_t INIT_FLOATS = 6 * FLOATS_PER_QUAD;
 
-	void writeSegmentVertices(const CorridorSegment& segment, float angleChange, size_t offset, bool backward=false) {
-		bool addRightWall = angleChange < 0.0f;
+	void writeSegmentVertices( CorridorSegment segment, size_t offset, bool backward=false,float angleChange=0.0f) {
+		bool addRightWall = segment.angleChange < 0.0f;
+		//if (backward) segment.angleDegrees = segment.angleDegrees-angleChange ;
 		glm::vec3 localFloorBL; glm::vec3 localFloorBR;glm::vec3 localFloorTR;glm::vec3 localFloorTL;
 		glm::vec3 localCeilBL; glm::vec3 localCeilBR; glm::vec3 localCeilTR; glm::vec3 localCeilTL;
 		computeSegmentVertices(segment,localFloorBL, localFloorBR,localFloorTR,localFloorTL,
@@ -495,6 +499,11 @@ struct Corridor {
 		auto writeQuad = [&](size_t quadIdx, const glm::vec3& p0, const glm::vec3& p1,
 			const glm::vec3& p2, const glm::vec3& p3) {
 			size_t i = offset+quadIdx*FLOATS_PER_QUAD + INIT_FLOATS;
+			std::cout <<"i: "<< i << "| angleChange: "<<segment.angleChange<< "| backward: "<<backward<<std::endl
+			<< "| p0: "<<p0.x<<", "<<p0.z<<std::endl
+			<< "| p1: "<<p1.x<<", "<<p1.z<<std::endl
+			<< "| p2: "<<p2.x<<", "<<p2.z<<std::endl
+			<< "| p3: "<<p3.x<<", "<<p3.z<<std::endl;
 			GLfloat data[12] = {
 				p0.x, p0.y, p0.z,
 				p1.x, p1.y, p1.z,
@@ -504,24 +513,31 @@ struct Corridor {
 			std::copy(std::begin(data), std::end(data), vertex_buffer_data.begin() + i);
 		};
 
-		if (angleChange==0.0f) { // going straight
+		if (segment.angleChange==0.0f) { // going straight
+				std::cout<<"Writing RIGHT & LEFT WALL"<<std::endl;
 			// Left wall
 			writeQuad(0,localFloorTR, localFloorBR, localCeilBL, localCeilTL);
 			// Right wall
 			writeQuad(1,localFloorBL, localFloorTL, localCeilTR, localCeilBR);
 		} else { //turning
-			if (backward) addRightWall =!addRightWall;
-			if (addRightWall)
+			//if (backward) addRightWall =!addRightWall;
+			if (addRightWall) {
+				std::cout<<"Writing RIGHT WALL"<<std::endl;
 				writeQuad(0,localFloorBL, localFloorTL, localCeilTR, localCeilBR);
-			else
+			}else{
+				std::cout<<"Writing LEFT WALL"<<std::endl;
 				writeQuad(0,localFloorTR, localFloorBR, localCeilBL, localCeilTL);
-			//  end wall
-			if (!backward)
+			}//  end wall
+		//	if (!backward)
+				std::cout<<"Writing BACK WALL"<<std::endl;
 				writeQuad(1,localFloorTL, localFloorTR, localCeilTL, localCeilTR);
-			else
-				writeQuad(1, localFloorBR, localFloorBL, localCeilBR, localCeilBL);
+	//		else
+	//			writeQuad(1, localFloorBR, localFloorBL, localCeilBR, localCeilBL);
 		}
 		if (segment.mirrorIdx>=0){
+			if (segment.angleChange==0.0f){
+				addRightWall = rand()%2 == 0;
+			}
 			writeMirrorVertices(segment, addRightWall ? 1 : -1,segment.mirrorIdx);
 		}
 	}
@@ -558,8 +574,8 @@ struct Corridor {
 		};
 		addMirror(mirrorVertices);
 	}
-	void addCorridorSegment(CorridorSegment& segment, float angleChange, int ct=-1) {
-		bool addRightWall = angleChange <= 0.0f;
+	void addCorridorSegment(CorridorSegment& segment, int ct=-1) {
+		bool addRightWall = segment.angleChange <= 0.0f;
 		glm::vec3 localFloorBL; glm::vec3 localFloorBR;glm::vec3 localFloorTR;glm::vec3 localFloorTL;
 		glm::vec3 localCeilBL; glm::vec3 localCeilBR; glm::vec3 localCeilTR; glm::vec3 localCeilTL;
 		computeSegmentVertices(segment,localFloorBL, localFloorBR,localFloorTR,localFloorTL,
@@ -573,24 +589,27 @@ struct Corridor {
 			12, 13, 14, 12, 14, 15,
 		};
 
-		if (angleChange==0.0f) { // going straight
+		if (segment.angleChange==0.0f) { // going straight
+				std::cout<<"Writing RIGHT & LEFT WALL"<<std::endl;
 			// Left wall
 			addSection(localFloorTR, localFloorBR, localCeilBL, localCeilTL, WALL);
 			// Right wall
 			addSection(localFloorBL, localFloorTL, localCeilTR, localCeilBR, WALL);
 		} else { //turning
 			if (addRightWall) {
+				std::cout<<"Writing RIGHT WALL"<<std::endl;
 				addSection(localFloorBL, localFloorTL, localCeilTR, localCeilBR, WALL);
 			}else {
+				std::cout<<"Writing LEFT WALL"<<std::endl;
 				addSection(localFloorTR, localFloorBR,localCeilBL, localCeilTL, WALL);
 			}//  end wall
+				std::cout<<"Writing END WALL"<<std::endl;
 			addSection(localFloorTL, localFloorTR, localCeilTL, localCeilTR, WALL);
 
 		}
 		segment.mirrorIdx = (ct==0 || rand() % 10 < 3) ? mirror_indices.size()/(4*3): -1;
 		if (segment.mirrorIdx>=0) {
-			std::vector<GLfloat> mirrorVertices;
-			if (angleChange==0.0f){
+			if (segment.angleChange==0.0f){
 				addRightWall = rand()%2 == 0;
 			}
 			appendMirrorForSegment(segment, (addRightWall) ? 1 :-1);
@@ -616,11 +635,7 @@ struct Corridor {
 	bool isInside(const glm::vec3& center) {
 		glm::vec3 mi =min(center +SEGMENT_LENGTH/2.0f, center -SEGMENT_LENGTH/2.0f);
 		glm::vec3 ma = max(center+SEGMENT_LENGTH/2.0f, center-SEGMENT_LENGTH/2.0f) ;
-/*		std::cout << "center is: " << center.x<<", "<< center.y <<","<< center.z << std::endl;
-		std::cout << "Min is: " << mi.x<<", "<< mi.y <<","<< mi.z << std::endl;
-		std::cout << "Max is: " << ma.x<<", "<< ma.y <<","<< ma.z << std::endl;
-		std::cout << "eye_center is: " << eye_center.x<<", "<< eye_center.y <<","<< eye_center.z << std::endl;
-*/
+
 		if (eye_center.z < ma.z && eye_center.z > mi.z &&
 			eye_center.x < ma.x && eye_center.x > mi.x){
 			return true;
@@ -628,7 +643,7 @@ struct Corridor {
 		return false;
 	}
 	bool chooseNextStep(const glm::vec3& basePos, float baseAngleDegrees, float stepSign,
-			glm::vec3& outPos, float& outAngleChange) {
+			glm::vec3& outPos, float& outAngleChange, std::set<GridCell>& occupied) {
 		float turnAngles[3] = {0.0f, 90.0f, -90.0f};
 		std::shuffle(std::begin(turnAngles), std::end(turnAngles), rng);
 
@@ -638,32 +653,63 @@ struct Corridor {
 		const float warnLimit = safeLimit - SEGMENT_LENGTH * 2.0f;
 
 		glm::vec3 nextPos = basePos + getForward(baseAngleDegrees) * (stepSign * SEGMENT_LENGTH);
-		if (std::abs(nextPos.x) > safeLimit || std::abs(nextPos.z) > safeLimit)
+		std::cout << "NextPos choose nextStep: "<<nextPos.x<<", "<<nextPos.z<<std::endl;
+		if (stepSign==-1.0f ) nextPos = basePos-getForward(baseAngleDegrees)*SEGMENT_LENGTH;
+		if (std::abs(nextPos.x) > safeLimit || std::abs(nextPos.z) > safeLimit) {
+			std::cout<<"[OUT_OF_BOUNDS] NestPos exceeds safelimit: "<<nextPos.x<<", "<<nextPos.z<<std::endl;
 			return false;
+		}
+	/*	GridCell nextCell = worldToGrid(nextPos, SEGMENT_LENGTH);
+		if (occupied.find(nextCell) != occupied.end()) {
+			std::cout<<"[CELL_OCCUPIED] NestPos already exists in grid: "<<nextPos.x<<", "<<nextPos.z<<std::endl;
+			return false;
+		}*/
 		bool found = false;
 		int bestScore = std::numeric_limits<int>::min();
 
 		for (float turn : turnAngles) {
 			float candidateAngle = normaliseAngle(baseAngleDegrees + stepSign * turn);
 			glm::vec3 lookaheadPos = nextPos + getForward(candidateAngle) * (stepSign * SEGMENT_LENGTH);
-			if (std::abs(lookaheadPos.x) > safeLimit || std::abs(lookaheadPos.z) > safeLimit)
+			if (std::abs(lookaheadPos.x) > safeLimit || std::abs(lookaheadPos.z) > safeLimit) {
+				std::cout << "[OUT_OF_BOUNDS] candidatePos exceeds safeLimit: "
+					<< lookaheadPos.x << ", " << lookaheadPos.z << std::endl;
 				continue;
+			}
 			GridCell lookaheadCell = worldToGrid(lookaheadPos, SEGMENT_LENGTH);
-			if (cells.find(lookaheadCell) != cells.end()) continue;
+			if (occupied.find(lookaheadCell) != occupied.end()) {
+				std::cout << "    [SKIP OCCUPIED] stepSign=" << stepSign << " turn=" << turn
+					<< " lookaheadCell=(" << lookaheadCell.x << "," << lookaheadCell.z << ")" << std::endl;
+				continue;
+			}
 
-			int openNeighbors = countOpenNeighbors(lookaheadCell, cells);
+			glm::vec3 lookaheadPos2 = lookaheadPos + getForward(candidateAngle) * (stepSign * SEGMENT_LENGTH);
+			int score = countOpenNeighbors(lookaheadCell, occupied);
+
+			if (std::abs(lookaheadPos2.x) <= safeLimit && std::abs(lookaheadPos2.z) <= safeLimit) {
+				GridCell lookaheadCell2 = worldToGrid(lookaheadPos2, SEGMENT_LENGTH);
+				if (occupied.find(lookaheadCell2) != occupied.end()) {
+					std::cout << "    [SKIP OCCUPIED] stepSign=" << stepSign << " turn=" << turn
+						<< " lookaheadCell=(" << lookaheadCell2.x << "," << lookaheadCell2.z << ")" << std::endl;
+					score -= 2;
+				} else {
+					score += countOpenNeighbors(lookaheadCell2, occupied);
+				}
+			}
 			float maxCoord = std::max(std::abs(lookaheadPos.x), std::abs(lookaheadPos.z));
-			if (maxCoord>warnLimit) openNeighbors -= (maxCoord - warnLimit)*2.0f;
-			if (!found || openNeighbors > bestScore) {
+			if (maxCoord > warnLimit) {
+				score -= static_cast<int>((maxCoord - warnLimit) * 2.0f);
+			}
+
+			if (!found || score > bestScore) {
 				found = true;
-				bestScore = openNeighbors;
+				bestScore = score;
 				outPos = nextPos;
 				outAngleChange = turn;
 			}
 		}
 
 		if (found) {
-			cells.insert(worldToGrid(outPos, SEGMENT_LENGTH));
+			occupied.insert(worldToGrid(outPos, SEGMENT_LENGTH));
 		}
 		return found;
 	}
@@ -677,73 +723,134 @@ struct Corridor {
 
 	struct SegmentResult {
 		bool changed;
-		std::vector<glm::vec3> spionPositions;
+		glm::vec3 triggeredPos;
+		std::vector<glm::vec3> alienPositions;
 	};
 	SegmentResult recycleSegments () {
 		//return false;
 		SegmentResult res{};
-		CorridorSegment startSegment = segments[1];
-		CorridorSegment endSegment = segments[SEGMENT_COUNT-2];
+		CorridorSegment startSegment = segments[2];
+		CorridorSegment endSegment = segments[SEGMENT_COUNT-3];
 		glm::vec3 triggerStart = startSegment.position ;
 		glm::vec3 triggerEnd = endSegment.position ;
 /*		std::cout << "eye: " << eye_center.x << ", " << eye_center.z
 		  << " | penPos: " << startSegment.position.x << ", " << startSegment.position.z<< std::endl;
 		  */
-		if (isInside(triggerStart)){
-			std::rotate(segments.begin(), segments.end()-2, segments.end());
-			std::rotate(vertex_buffer_data.begin()+ INIT_FLOATS,vertex_buffer_data.end() - 2 * FLOATS_PER_SEGMENT,vertex_buffer_data.end());
-			std::rotate(wallColliders.begin()+WORLD_WALL_COLLIDERS, wallColliders.end()-2*COLLIDERS_PER_SEGMENT, wallColliders.end());
-			for (int idx = 1; idx>=0; --idx) {
+
+		if (isInside(segments[0].position) || isInside(triggerStart)){
+			res.triggeredPos = segments[3].position;
+			std::vector<GridCell> oldCells{};
+			for (int idx = SEGMENT_COUNT - 3; idx < SEGMENT_COUNT; ++idx) {
+				GridCell oldCell = worldToGrid(segments[idx].position, SEGMENT_LENGTH);
+				oldCells.push_back(oldCell);
+				cells.erase(oldCell);
+			}
+
+			std::rotate(segments.begin(), segments.end()-3, segments.end());
+			std::rotate(vertex_buffer_data.begin()+ INIT_FLOATS,vertex_buffer_data.end() - 3* FLOATS_PER_SEGMENT,vertex_buffer_data.end());
+			std::rotate(wallColliders.begin()+WORLD_WALL_COLLIDERS, wallColliders.end()-3*COLLIDERS_PER_SEGMENT, wallColliders.end());
+			std::cout << "[BACK RECYCLE] eye=(" << eye_center.x << "," << eye_center.z << ")"
+				<< " anchor(seg3)=(" << segments[3].position.x << "," << segments[3].position.z
+				<< ") ang=" << segments[3].angleDegrees
+				<< " cells=" << cells.size() << std::endl;
+			for (int idx = 2; idx>=0; --idx) {
 				CorridorSegment& curr = segments[idx];
 				CorridorSegment& prev =  segments[idx+1];
-				glm::vec3 nextPos ;
-				GridCell oldCell = worldToGrid(curr.position, SEGMENT_LENGTH);
-				cells.erase(oldCell);
+				glm::vec3 nextPos;
 
-				float angleChange =0.0f;
-				if (!chooseNextStep(prev.position, prev.angleDegrees, -1.0f, nextPos,angleChange)) {
-					cells.insert(oldCell);
+				float incomingAngle = normaliseAngle(prev.angleDegrees - prev.angleChange);
+				float backwardHeading = prev.angleDegrees;
+				float angleChange = 0.0f;
+				// nextPos = prev.position - getForward(backwardHeading) * SEGMENT_LENGTH;
+				bool chosen = chooseNextStep(prev.position, incomingAngle, -1.0f, nextPos, angleChange, cells);
+				float newAng = normaliseAngle(backwardHeading + angleChange+180.0f);
+
+					/*GridCell oldCell = worldToGrid(curr.position, SEGMENT_LENGTH);
+				cells.erase(oldCell);
+*/
+			/*	float prevIncomingAngle = normaliseAngle(prev.angleDegrees - prev.angleChange);
+				float backwardHeading = normaliseAngle(prevIncomingAngle + 180.0f);
+				float angleChange = 0.0f;
+
+				bool chosen = chooseNextStep(prev.position, backwardHeading, 1.0f, nextPos, angleChange, cells);
+				float newAng = normaliseAngle(backwardHeading + angleChange);
+			*/
+
+				if (!chosen) {
+					cells.insert(oldCells[2-idx]);
 					return res;
 				}
-				curr.angleDegrees =  normaliseAngle(prev.angleDegrees - angleChange);
-				curr.position = nextPos;
+				//nextPos = prev.position - getForward(incomingAngle) * SEGMENT_LENGTH;
 
-				glm::vec3 localFloorBL; glm::vec3 localFloorBR;glm::vec3 localFloorTR;glm::vec3 localFloorTL;
+				curr.angleDegrees =  incomingAngle;
+				curr.position = nextPos;
+				curr.angleChange= angleChange;
+				std::cout
+					<< "[BACK idx=" << idx << "]"
+					<< " oldCell=(" << oldCells[2-idx].x << "," << oldCells[2-idx].z << ")"
+					<< " prevPos=(" << prev.position.x << "," << prev.position.z
+					<< " prevAng=" << prev.angleDegrees
+					<< " prevAngleChange=" << prev.angleChange
+					<< " nextPos=(" << nextPos.x << "," << nextPos.z << ") nextCell=("<< worldToGrid(nextPos, SEGMENT_LENGTH).x << "," << worldToGrid(nextPos, SEGMENT_LENGTH).z << ")"
+					<< " backwardHeading=" << backwardHeading
+					<< " backwardTurn=" << angleChange
+					<< " newAng=" << newAng
+					<< " nextPos=(" << nextPos.x << "," << nextPos.z << ")"
+					<< std::endl;
+
+			/*	glm::vec3 localFloorBL; glm::vec3 localFloorBR;glm::vec3 localFloorTR;glm::vec3 localFloorTL;
 				glm::vec3 localCeilBL; glm::vec3 localCeilBR; glm::vec3 localCeilTR; glm::vec3 localCeilTL;
 				computeSegmentVertices(curr,localFloorBL, localFloorBR,localFloorTR,localFloorTL,
 				localCeilBL, localCeilBR, localCeilTR, localCeilTL);
-
-				// Overwrite only segment `idx`'s existing 48 floats in place
+*/
+				// Overwrite only segment `idx`'s existing floats in place
 				size_t segIdx = static_cast<size_t>(idx);
-				writeSegmentVertices(curr, -angleChange, segIdx * FLOATS_PER_SEGMENT, true);
+				writeSegmentVertices(curr, segIdx * FLOATS_PER_SEGMENT, true);
 				writeSegmentColliders(segIdx);
+				res.alienPositions.push_back(curr.position);
 				curr.spionPos.y=NO_SPIONY;
 				if (rand()%4 == 0) {
 					curr.spionPos = chooseSpionPos(curr.position);
-					res.spionPositions.push_back(curr.spionPos);
 				}
 			}
 			res.changed=true;
 		}
 		else if (isInside(triggerEnd)){
-			std::rotate(segments.begin(), segments.begin()+2, segments.end());
-			std::rotate(vertex_buffer_data.begin()+INIT_FLOATS,vertex_buffer_data.begin()+INIT_FLOATS + 2 * FLOATS_PER_SEGMENT,vertex_buffer_data.end());
-			std::rotate(wallColliders.begin()+WORLD_WALL_COLLIDERS, wallColliders.begin()+WORLD_WALL_COLLIDERS+2*COLLIDERS_PER_SEGMENT, wallColliders.end());
-			for (int idx = SEGMENT_COUNT -2; idx < SEGMENT_COUNT; ++idx) {
+			res.triggeredPos = segments[SEGMENT_COUNT-4].position;
+			std::vector<GridCell> oldCells{};
+			for (int idx = 0; idx < 3; ++idx) {
+				GridCell oldCell = worldToGrid(segments[idx].position, SEGMENT_LENGTH);
+				oldCells.push_back(oldCell);
+				cells.erase(oldCell);
+			}
+			std::cout << "[FWD RECYCLE] eye=(" << eye_center.x << "," << eye_center.z << ")"
+				<< " anchor(seg5)=(" << segments[SEGMENT_COUNT-4].position.x << "," << segments[SEGMENT_COUNT-4].position.z
+				<< ") ang=" << segments[SEGMENT_COUNT-4].angleDegrees
+				<< " cells=" << cells.size() << std::endl;
+			std::rotate(segments.begin(), segments.begin()+3, segments.end());
+			std::rotate(vertex_buffer_data.begin()+INIT_FLOATS,vertex_buffer_data.begin()+INIT_FLOATS + 3 * FLOATS_PER_SEGMENT,vertex_buffer_data.end());
+			std::rotate(wallColliders.begin()+WORLD_WALL_COLLIDERS, wallColliders.begin()+WORLD_WALL_COLLIDERS+3*COLLIDERS_PER_SEGMENT, wallColliders.end());
+			for (int idx = SEGMENT_COUNT -3; idx < SEGMENT_COUNT; ++idx) {
 				CorridorSegment& prev = segments[idx - 1];
 				CorridorSegment& curr = segments[idx];
 				glm::vec3 nextPos ;
-				GridCell oldCell = worldToGrid(curr.position, SEGMENT_LENGTH);
-				cells.erase(oldCell);
-
 				float angleChange =0.0f;
-				if (!chooseNextStep(prev.position, prev.angleDegrees, 1.0f, nextPos,angleChange)) {
-					cells.insert(oldCell);
+				bool chosen = chooseNextStep(prev.position, prev.angleDegrees, 1.0f, nextPos,angleChange,cells);
+				std::cout << "  [FWD idx=" << idx << "] chosen=" << chosen
+									<< " oldCell=(" << oldCells[idx-(SEGMENT_COUNT-3)].x << "," << oldCells[idx-(SEGMENT_COUNT-3)].z << ")"
+									<< " prevPos=(" << prev.position.x << "," << prev.position.z << ") prevAng=" << prev.angleDegrees
+									<< " nextPos=(" << nextPos.x << "," << nextPos.z << ") nextCell=("
+									<< worldToGrid(nextPos, SEGMENT_LENGTH).x << "," << worldToGrid(nextPos, SEGMENT_LENGTH).z << ")"
+									<< " angleChange=" << angleChange
+									<< " newAng=" << normaliseAngle(prev.angleDegrees + angleChange) << std::endl;
+				if (!chosen) {
+					cells.insert(oldCells[idx-(SEGMENT_COUNT-3)]);
 					return res;
 				}
 
 				curr.angleDegrees =  normaliseAngle(prev.angleDegrees + angleChange);
 				curr.position = nextPos;
+				curr.angleChange=angleChange;
 
 				glm::vec3 localFloorBL; glm::vec3 localFloorBR;glm::vec3 localFloorTR;glm::vec3 localFloorTL;
 				glm::vec3 localCeilBL; glm::vec3 localCeilBR; glm::vec3 localCeilTR; glm::vec3 localCeilTL;
@@ -752,12 +859,12 @@ struct Corridor {
 				// Overwrite only segment `idx`'s existing 48 floats in place
 				size_t segIdx = static_cast<size_t>(idx);
 
-				writeSegmentVertices(curr, angleChange, segIdx * FLOATS_PER_SEGMENT);
+				writeSegmentVertices(curr, segIdx * FLOATS_PER_SEGMENT);
 				writeSegmentColliders(segIdx);
+				res.alienPositions.push_back(curr.position);
 				curr.spionPos.y=NO_SPIONY;
 				if (rand()%4 == 0) {
 					curr.spionPos = chooseSpionPos(curr.position);
-					res.spionPositions.push_back(curr.spionPos);
 				}
 			}
 
@@ -1369,8 +1476,15 @@ int main(void)
 	// GLTF Models
 	Model flashlight;
 	flashlight.initialize("flashlight");
+	Model manpig;
+	manpig.initialize("manpig");
+	float manpigScale = 150.0f;
+	glm::vec3 manpigPos = {0.0f,-manpig.getModelMinY()*manpigScale,0.0f};
 	Model monster;
-	monster.initialize("manpig");
+	monster.initialize("monster");
+	float monsterScale = 100.0f;
+	glm::vec3 monsterPos = {0.0f,-monster.getModelMinY()*monsterScale,0.0f};
+
 	std::vector<Model> spions(MAX_SPIONS);
 	for (int i=0; i<MAX_SPIONS; i++) {
 		spions[i].initialize("spion");
@@ -1395,9 +1509,9 @@ int main(void)
 	// Set eye location
     updateCameraPos();
 
-	float monsterAnimTimer = 0.0f;
-	const float monsterMaxAnimDuration = 1.0f; // monster model's animation length
-	float triggerDistance = 50.0f;          // Distance at which the alien triggers
+	float manpigAnimTimer = 0.0f;
+	const float manpigMaxAnimDuration = 1.0f; // manpig model's animation length
+	float triggerDistance = 50.0f;          // Distance at which the monster triggers
 
 	// Time and frame rate tracking
 	static double lastTime = glfwGetTime();
@@ -1423,43 +1537,45 @@ int main(void)
 		glm::mat4 lightView = glm::lookAt(lightPosition, lightPosition +lightDir, lightUp);
 		glm::mat4 lightSpaceMatrix = lightProjection * lightView;
 
-		//if (false){
-		if (corridors.recycleSegments().changed) {
-			// Update ray-tracing geometry to match the new positions
-			mirror.setMirrors(corridors.mirrors);
-			mirror.setTriangles(corridors.getRayTracePlanes());
-
-			updateMirror = true;
-		}
-
 		glm::mat4 corridorModelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, 0.0f));
 
 		glm::mat4 flashLightModelMatrix = glm::translate(glm::mat4(1.0f), lightPosition - lightDir * 10.0f);
 		flashLightModelMatrix = glm::rotate(flashLightModelMatrix, glm::radians(-90.0f-viewAzimuth), glm::vec3(0.0f, 1.0f, 0.0f));
 		flashLightModelMatrix = scale(flashLightModelMatrix, glm::vec3(4,4,4));
 
-		float monsterScale = 150.0f;
-		float monsterPosY = monster.getModelMinY();
-		monsterPosY=- monsterPosY * monsterScale;
-		glm::mat4 monsterModelMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, monsterPosY, -300.0f));
+		Corridor::SegmentResult res = corridors.recycleSegments();
+		//if (false){
+		if (res.changed) {
+			// Update ray-tracing geometry to match the new positions
+			mirror.setMirrors(corridors.mirrors);
+			mirror.setTriangles(corridors.getRayTracePlanes());
+			manpigPos.x = res.triggeredPos.x - 100.0F*lightDir.x; manpigPos.z = res.triggeredPos.z - 100.0F*lightDir.z;
+			glm::vec3 tmp = res.alienPositions[rand()% res.alienPositions.size()];
+			monsterPos.x = tmp.x; monsterPos.z=tmp.z;
+			updateMirror = true;
+		}
+		glm::mat4 manpigModelMatrix = glm::translate(glm::mat4(1.0f), manpigPos);
+		manpigModelMatrix = scale(manpigModelMatrix, glm::vec3(manpigScale, manpigScale, manpigScale));
+
+		glm::mat4 monsterModelMatrix = glm::translate(glm::mat4(1.0f), monsterPos);
 		monsterModelMatrix = scale(monsterModelMatrix, glm::vec3(monsterScale, monsterScale, monsterScale));
 
 		modelColliders.clear();
-		modelColliders.push_back({glm::vec2(0.0f, -300.0f), 100.0f});
-		monsterAnimTimer += deltaTime;
+		modelColliders.push_back({glm::vec2(manpigPos.x, manpigPos.z), 100.0f});
+		modelColliders.push_back({glm::vec2(monsterPos.x, monsterPos.z), 80.0f});
+		manpigAnimTimer += deltaTime;
 
 		shadowMap.initialize();
 		shadowMap.renderShadow(corridors.vertexArrayID, corridors.vertexBufferID, corridors.indexBufferID, corridors.combined_indices.size(), corridorModelMatrix, lightSpaceMatrix);
-		shadowMap.renderModelShadow(monsterModelMatrix, monster,lightSpaceMatrix);
+		shadowMap.renderModelShadow(manpigModelMatrix, manpig,lightSpaceMatrix);
 		shadowMap.renderModelShadow(flashLightModelMatrix, flashlight, lightSpaceMatrix);
+		shadowMap.renderModelShadow(monsterModelMatrix, monster, lightSpaceMatrix);
 
 		std::vector<glm::vec3> activeSpionPos;
 		for (const auto& seg: corridors.segments) {
 			if (seg.spionPos.y > corridors.NO_SPIONY) activeSpionPos.push_back(seg.spionPos);
 		}
 		size_t activecount = std::min(spions.size(), activeSpionPos.size());
-		std::cout << "Active spions: " << activeSpionPos.size() << " (rendering " << activecount << ")" << std::endl;
-
 		std::vector<glm::mat4> spionModelMatrix;
 		spionModelMatrix.reserve(activecount);
 		for (int i=0; i< activecount ; i++) {
@@ -1468,10 +1584,10 @@ int main(void)
 			tmpModelMatrix  = glm::rotate(tmpModelMatrix , glm::radians(145.0f), glm::vec3(0.0f, 1.0f, 0.0f));
 			tmpModelMatrix  = glm::rotate(tmpModelMatrix , glm::radians(180.0f), glm::vec3(1.0f, 0.0f, 0.0f)); //fix pigeon being upside down
 			tmpModelMatrix  = scale(tmpModelMatrix , glm::vec3(spionScale, spionScale, spionScale));
-
 			shadowMap.renderModelShadow(tmpModelMatrix , spions[i], lightSpaceMatrix);
 			spionModelMatrix.push_back(tmpModelMatrix);
-		}// camera view
+		}
+		// camera view
 		//glBindFramebuffer(GL_FRAMEBUFFER, 0);
 		//glViewport(0, 0, windowWidth, windowHeight);
 		//glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -1486,9 +1602,10 @@ int main(void)
 		flashlight.render(vp, flashLightModelMatrix, lightSpaceMatrix, shadowMap.texture, time, lightPosition, lightIntensity,lightDir);
 
 		time += deltaTime * playbackSpeed;
-		monster.update(time * playbackSpeed);
-		monster.render(vp, monsterModelMatrix, lightSpaceMatrix, shadowMap.texture, time,lightPosition, lightIntensity,lightDir);
-
+		manpig.update(time * playbackSpeed);
+		manpig.render(vp, manpigModelMatrix, lightSpaceMatrix, shadowMap.texture, time,lightPosition, lightIntensity,lightDir);
+		monster.update(time*playbackSpeed);
+		monster.render(vp,monsterModelMatrix,lightSpaceMatrix,shadowMap.texture,time,lightPosition,lightIntensity,lightDir);
 		for (int i=0; i<spionModelMatrix.size(); i++)
 			spions.at(i).render(vp,spionModelMatrix.at(i),lightSpaceMatrix, shadowMap.texture, time,lightPosition,lightIntensity,lightDir);
 		postProcess.renderPostPass(4, 0.31f,1.5f);
@@ -1496,7 +1613,7 @@ int main(void)
 
 		if ((frameCounter++ %3) ==0 && updateMirror) {
 			mirror.modelTriangles.clear();
-			monster.buildRayTracingGeometry(monsterModelMatrix,mirror.modelTriangles);
+			manpig.buildRayTracingGeometry(manpigModelMatrix,mirror.modelTriangles);
 			flashlight.buildRayTracingGeometry(flashLightModelMatrix, mirror.modelTriangles);
 			for (int i=0; i<spionModelMatrix.size(); i++)
 				spions.at(i).buildRayTracingGeometry(spionModelMatrix.at(i),mirror.modelTriangles);
@@ -1537,7 +1654,7 @@ int main(void)
 	shadowMap.cleanup();
 	mirror.cleanup();
 	flashlight.cleanup();
-	monster.cleanup();
+	manpig.cleanup();
 	corridors.cleanup();
 	postProcess.cleanup();
 
