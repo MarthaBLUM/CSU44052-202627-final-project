@@ -515,7 +515,7 @@ int main(void)
 
 	// Initialise 3D models
 	RayTracedMirror mirror;
-	mirror.addSphere(Sphere(10,Vec(lightPosition.x, lightPosition.y, lightPosition.z),Vec(),Vec(),DIFF));
+	mirror.addSphere(Sphere(20,Vec(lightPosition.x, lightPosition.y, lightPosition.z),Vec(),Vec(),DIFF));
 	CorridorSpace::Corridor corridors;
 	corridors.initialise(mirror);
 	activeCorridor = &corridors;

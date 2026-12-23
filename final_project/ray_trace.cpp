@@ -312,7 +312,7 @@ void RayTracedMirror::updateMirrorReflection(Mirror& mirror, const glm::vec3& sp
             }
 
             Vec avgColour = accumColor *(1.0/samples); // Average the colours of the samples
-           
+
             mirror.pixelBuffer[idx]     = static_cast<float>(std::max(0.0, avgColour.x));
             mirror.pixelBuffer[idx + 1] = static_cast<float>(std::max(0.0, avgColour.y));
             mirror.pixelBuffer[idx + 2] = static_cast<float>(std::max(0.0, avgColour.z));
