@@ -16,15 +16,6 @@ extern glm::vec3 eye_center;
 extern GLuint LoadTextureTileBox(const char *texture_file_path, RayTracedMirror& mirror) ;
 
 namespace CorridorSpace {
-    struct GridCell {
-        int x;
-        int z;
-        bool operator==(const GridCell& other) const { return x == other.x && z == other.z;}
-        bool operator<(const GridCell& other) const {
-            if (x != other.x) return x < other.x;
-            return z < other.z;
-        }
-    };
 
     static const float FLOOR_Y= 0.0f;
     static const float CEILING_Y=500.0f;
@@ -39,6 +30,23 @@ namespace CorridorSpace {
     static constexpr float FLOORCEIL_UV_SCALE= WORLD_ORIGIN_LENGTH*2/500.0f;
 	static constexpr size_t FLOATS_PER_MIRROR = 4 * 3; // 12 floats per mirror quad
 
+    static constexpr size_t FLOATS_PER_QUAD = 4 * 3;
+    static constexpr size_t WALLS_PER_SEGMENT = 2;
+    static constexpr size_t FLOATS_PER_SEGMENT = WALLS_PER_SEGMENT * FLOATS_PER_QUAD; // 48 floats
+    static constexpr size_t INIT_FLOATS = 6 * FLOATS_PER_QUAD;
+
+    static constexpr size_t WORLD_WALL_COLLIDERS = 4;
+    static constexpr size_t COLLIDERS_PER_SEGMENT = 2;
+
+    struct GridCell {
+        int x;
+        int z;
+        bool operator==(const GridCell& other) const { return x == other.x && z == other.z;}
+        bool operator<(const GridCell& other) const {
+            if (x != other.x) return x < other.x;
+            return z < other.z;
+        }
+    };
 
     struct CorridorSegment {
         glm::vec3 position{};

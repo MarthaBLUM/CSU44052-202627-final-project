@@ -36,16 +36,6 @@ void main()
 
 	float exposure = 10.0;
 	vec3 irradiance = lightIntensity*exposure / (4.0 * PI * r * r) ;
-	// make smooth function between 0;1 for flickering effect (brightness)
-	float baseFlicker = sin(u_time * 3.0) * 0.5 + 0.5;
-	float fastFlicker = abs(sin(u_time * 55.0));
-	//float fastFlicker = sin(u_time * 37.4) * 0.5 + 0.5 < 0.3 ? 0.0 : 1.0;
-	//float val = 1.0 * fastFlicker;
-	float val = mix(1.0, fastFlicker, step(0.7, baseFlicker));
-	float flickerMultiplier = max(val, 0.2);
-
-	irradiance *= flickerMultiplier;
-
 
 	//shadow
 	vec3 projCoords = lightSpace.xyz / lightSpace.w;

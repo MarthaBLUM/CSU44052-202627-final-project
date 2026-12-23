@@ -647,17 +647,17 @@ int main(void)
 		glm::mat4 vp = projectionMatrix * viewMatrix;
 		float currTime= (float)glfwGetTime();
 		corridors.render(vp, corridorModelMatrix, lightSpaceMatrix, shadowMap.texture, currTime, lightDir);
-		flashlight.render(vp, flashLightModelMatrix, lightSpaceMatrix, shadowMap.texture, time, lightPosition, lightIntensity,lightDir);
+		flashlight.render(vp, flashLightModelMatrix, lightSpaceMatrix, shadowMap.texture, time, lightDir);
 
 		time += deltaTime * playbackSpeed;
 		manpig.update(time * playbackSpeed);
-		manpig.render(vp, manpigModelMatrix, lightSpaceMatrix, shadowMap.texture, time,lightPosition, lightIntensity,lightDir);
+		manpig.render(vp, manpigModelMatrix, lightSpaceMatrix, shadowMap.texture, time, lightDir);
 		for (int i=0; i<2;i++) {
 			rabbits.at(i).update(time*playbackSpeed);
-			rabbits.at(i).render(vp,rabbitModelMatrix.at(i),lightSpaceMatrix,shadowMap.texture,time,lightPosition,lightIntensity,lightDir);
+			rabbits.at(i).render(vp,rabbitModelMatrix.at(i),lightSpaceMatrix,shadowMap.texture,time,lightDir);
 		}for (int i=0; i<snakeModelMatrix.size(); i++) {
 			snakes.at(i).update(time*playbackSpeed);
-			snakes.at(i).render(vp,snakeModelMatrix.at(i),lightSpaceMatrix, shadowMap.texture, time,lightPosition,lightIntensity,lightDir);
+			snakes.at(i).render(vp,snakeModelMatrix.at(i),lightSpaceMatrix, shadowMap.texture, time, lightDir);
 		}
 		postProcess.renderPostPass(4, 0.7f,1.0f);
 
@@ -690,7 +690,7 @@ int main(void)
 			fTime = 0;
 
 			std::stringstream stream;
-			stream << std::fixed << std::setprecision(2) << "Lab 2 | Frames per second (FPS): " << fps;
+			stream << std::fixed << std::setprecision(2) << "Final Project | Frames per second (FPS): " << fps;
 			glfwSetWindowTitle(window, stream.str().c_str());
 		}
 
@@ -706,6 +706,8 @@ int main(void)
 	mirror.cleanup();
 	flashlight.cleanup();
 	manpig.cleanup();
+	for (Model rabbit: rabbits) rabbit.cleanup();
+	for (Model snake: snakes) snake.cleanup();
 	corridors.cleanup();
 	postProcess.cleanup();
 

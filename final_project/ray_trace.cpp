@@ -201,7 +201,7 @@ Vec RayTracedMirror::radiance(const Ray& r, int depth, unsigned short* Xi) {
     }
     if (refl == DIFF) {// Diffuse reflection
         const Sphere& light = spheres[0];
-        const int shadowSamples = 1; // to keep FPS>=1
+        const int shadowSamples = 4; // to keep FPS>=1
         Vec direct(0, 0, 0);
         for (int s=0; s<shadowSamples; s++) {
             double theta=2*M_PI*erand48(Xi), r2=erand48(Xi), z = 2.0 * erand48(Xi) - 1.0; // 1 = up, 0=middle, -1=down
@@ -272,13 +272,13 @@ Vec RayTracedMirror::radiance(const Ray& r, int depth, unsigned short* Xi) {
 
 void RayTracedMirror::updateLight() {
     spheres[0].p = Vec(lightPosition.x,lightPosition.y,lightPosition.z);
-    double scale = 1;
+    double scale = 0.6;
     spheres[0].e = Vec(lightIntensity.x * scale,lightIntensity.y * scale,lightIntensity.z * scale);
 }
 
 void RayTracedMirror::updateMirrorReflection(Mirror& mirror, const glm::vec3& eye_center) {
     Vec camOrigin(eye_center.x,eye_center.y,eye_center.z);
-    const int samples=2;
+    const int samples=3;
     #pragma omp parallel for schedule(static)
     for (int y = 0; y < mirror.textureHeight; ++y) {
         for (int x = 0; x < mirror.textureWidth; ++x) {

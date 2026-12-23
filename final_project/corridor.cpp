@@ -288,11 +288,6 @@ void Corridor::worldSegments() {
 		uv_buffer_data.insert(uv_buffer_data.end(), quadUV.begin(), quadUV.end());
 	}
 
-	static constexpr size_t FLOATS_PER_QUAD = 4 * 3;
-	static constexpr size_t WALLS_PER_SEGMENT = 2;
-	static constexpr size_t FLOATS_PER_SEGMENT = WALLS_PER_SEGMENT * FLOATS_PER_QUAD; // 48 floats
-	static constexpr size_t INIT_FLOATS = 6 * FLOATS_PER_QUAD;
-
 	void Corridor::writeSegmentVertices( CorridorSegment segment, size_t offset, bool backward,float angleChange) {
 		bool addRightWall = segment.angleChange < 0.0f;
 		glm::vec3 localFloorBL; glm::vec3 localFloorBR;glm::vec3 localFloorTR;glm::vec3 localFloorTL;
@@ -383,9 +378,6 @@ void Corridor::worldSegments() {
 			appendMirrorForSegment(segment, (addRightWall) ? 1 :-1);
 		}
 	}
-
-	static constexpr size_t WORLD_WALL_COLLIDERS = 4;
-	static constexpr size_t COLLIDERS_PER_SEGMENT = 2;
 
 	void Corridor::writeSegmentColliders(size_t segIdx) {
 		size_t segFloatOffset = segIdx * FLOATS_PER_SEGMENT;

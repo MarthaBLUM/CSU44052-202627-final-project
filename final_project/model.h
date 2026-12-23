@@ -21,6 +21,9 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtx/string_cast.hpp>
 
+extern glm::vec3 lightIntensity;
+extern glm::vec3 lightPosition;
+
 struct Model {
     // Shader variable IDs
     GLuint mvpMatrixID;
@@ -99,8 +102,8 @@ struct Model {
     void drawModelNodes(const std::vector<PrimitiveObject>& primitiveObjects,
                         tinygltf::Model &model, tinygltf::Node &node);
     void drawModel(const std::vector<PrimitiveObject>& primitiveObjects,tinygltf::Model &model) ;
-    void render(glm::mat4 cameraMatrix, glm::mat4 modelMatrix, glm::mat4 lightSpaceMatrix, GLuint shadowMapTexture, float time,
-        const glm::vec3& lightPosition, const glm::vec3& lightIntensity,  glm::vec3 spotlightDir);
+    void render(glm::mat4 cameraMatrix, glm::mat4 modelMatrix, glm::mat4 lightSpaceMatrix,
+        GLuint shadowMapTexture, float time, glm::vec3 spotlightDir);
     // Ray tracing the model
     void extractMeshFromTinyGLTF(const tinygltf::Model& gltfModel,const tinygltf::Mesh& mesh,
         const glm::mat4& worldTransform,const std::vector<glm::mat4>& jointMatrices, int defaultTextureIndex,std::vector<Triangle>& targetTriangles);

@@ -635,8 +635,8 @@ void Model::bindModelNodes(std::vector<PrimitiveObject> &primitiveObjects,
 		}
 	}
 
-	void Model::render(glm::mat4 cameraMatrix, glm::mat4 modelMatrix, glm::mat4 lightSpaceMatrix, GLuint shadowMapTexture, float time,
-		const glm::vec3& lightPosition, const glm::vec3& lightIntensity,  glm::vec3 spotlightDir) {
+	void Model::render(glm::mat4 cameraMatrix, glm::mat4 modelMatrix, glm::mat4 lightSpaceMatrix,
+		GLuint shadowMapTexture, float time, glm::vec3 spotlightDir) {
 		glUseProgram(programID);
 
 		// Set camera
