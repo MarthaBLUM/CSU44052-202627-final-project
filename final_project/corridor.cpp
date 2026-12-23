@@ -30,7 +30,7 @@ void loadNormalBuffer(const std::vector<GLfloat>& vertex_buffer, std::vector<GLf
 	for (int i = 0; i < vertex_buffer.size(); i+=4*3) {
 		GLfloat normal[3];
 		calculateNormal(&vertex_buffer[i],&vertex_buffer[i+3],&vertex_buffer[i+6], normal);
-		for (int j=0;j<4;j++) { //go though every vertice opf the face
+		for (int j=0;j<4;j++) { //go though every vertice of the face
 			int idx=i+3*j;
 			normal_buffer[idx] = normal[0];
 			normal_buffer[idx+1] = normal[1];
@@ -132,7 +132,6 @@ void Corridor::worldSegments() {
 					segment.angleDegrees=normaliseAngle(prev.angleDegrees+angleChange);
 				}
 			}
-			std::cout <<"segment "<<i<<" postion: "<<segment.position.x <<", "<<segment.position.z<<std::endl;
 			addCorridorSegment(segment,i);
 			segments.push_back(segment);
 			segment.snakePos.y= NO_SNAKEY;
@@ -188,8 +187,6 @@ void Corridor::worldSegments() {
 			std::cerr << "Buffer upload OpenGL error: "<< err << std::endl;
 		}
 	}
-
-	static constexpr size_t FLOATS_PER_MIRROR = 4 * 3; // 12 floats per mirror quad
 
 	void Corridor::computeMirrorCorners(const CorridorSegment& segment, float mirrorSide,
 							  glm::vec3& m0, glm::vec3& m1, glm::vec3& m2, glm::vec3& m3) const {
@@ -298,7 +295,6 @@ void Corridor::worldSegments() {
 
 	void Corridor::writeSegmentVertices( CorridorSegment segment, size_t offset, bool backward,float angleChange) {
 		bool addRightWall = segment.angleChange < 0.0f;
-		//if (backward) segment.angleDegrees = segment.angleDegrees-angleChange ;
 		glm::vec3 localFloorBL; glm::vec3 localFloorBR;glm::vec3 localFloorTR;glm::vec3 localFloorTL;
 		glm::vec3 localCeilBL; glm::vec3 localCeilBR; glm::vec3 localCeilTR; glm::vec3 localCeilTL;
 		computeSegmentVertices(segment,localFloorBL, localFloorBR,localFloorTR,localFloorTL,
@@ -307,11 +303,6 @@ void Corridor::worldSegments() {
 		auto writeQuad = [&](size_t quadIdx, const glm::vec3& p0, const glm::vec3& p1,
 			const glm::vec3& p2, const glm::vec3& p3) {
 			size_t i = offset+quadIdx*FLOATS_PER_QUAD + INIT_FLOATS;
-			std::cout <<"i: "<< i << "| angleChange: "<<segment.angleChange<< "| backward: "<<backward<<std::endl
-			<< "| p0: "<<p0.x<<", "<<p0.z<<std::endl
-			<< "| p1: "<<p1.x<<", "<<p1.z<<std::endl
-			<< "| p2: "<<p2.x<<", "<<p2.z<<std::endl
-			<< "| p3: "<<p3.x<<", "<<p3.z<<std::endl;
 			GLfloat data[12] = {
 				p0.x, p0.y, p0.z,
 				p1.x, p1.y, p1.z,
@@ -322,7 +313,6 @@ void Corridor::worldSegments() {
 		};
 
 		if (segment.angleChange==0.0f) { // going straight
-				std::cout<<"Writing RIGHT & LEFT WALL"<<std::endl;
 			// Left wall
 			writeQuad(0,localFloorTR, localFloorBR, localCeilBL, localCeilTL);
 			// Right wall
@@ -330,13 +320,10 @@ void Corridor::worldSegments() {
 		} else { //turning
 			//if (backward) addRightWall =!addRightWall;
 			if (addRightWall) {
-				std::cout<<"Writing RIGHT WALL"<<std::endl;
 				writeQuad(0,localFloorBL, localFloorTL, localCeilTR, localCeilBR);
 			}else{
-				std::cout<<"Writing LEFT WALL"<<std::endl;
 				writeQuad(0,localFloorTR, localFloorBR, localCeilBL, localCeilTL);
 			}//  end wall
-				std::cout<<"Writing BACK WALL"<<std::endl;
 				writeQuad(1,localFloorTL, localFloorTR, localCeilTL, localCeilTR);
 		}
 		if (segment.mirrorIdx>=0){
@@ -375,20 +362,16 @@ void Corridor::worldSegments() {
 		};
 
 		if (segment.angleChange==0.0f) { // going straight
-				std::cout<<"Writing RIGHT & LEFT WALL"<<std::endl;
 			// Left wall
 			addSection(localFloorTR, localFloorBR, localCeilBL, localCeilTL, WALL);
 			// Right wall
 			addSection(localFloorBL, localFloorTL, localCeilTR, localCeilBR, WALL);
 		} else { //turning
 			if (addRightWall) {
-				std::cout<<"Writing RIGHT WALL"<<std::endl;
 				addSection(localFloorBL, localFloorTL, localCeilTR, localCeilBR, WALL);
 			}else {
-				std::cout<<"Writing LEFT WALL"<<std::endl;
 				addSection(localFloorTR, localFloorBR,localCeilBL, localCeilTL, WALL);
 			}//  end wall
-				std::cout<<"Writing END WALL"<<std::endl;
 			addSection(localFloorTL, localFloorTR, localCeilTL, localCeilTR, WALL);
 
 		}
@@ -438,7 +421,6 @@ void Corridor::worldSegments() {
 		const float warnLimit = safeLimit - SEGMENT_LENGTH * 2.0f;
 
 		glm::vec3 nextPos = basePos + getForward(baseAngleDegrees) * (stepSign * SEGMENT_LENGTH);
-		std::cout << "NextPos choose nextStep: "<<nextPos.x<<", "<<nextPos.z<<std::endl;
 		if (stepSign==-1.0f ) nextPos = basePos-getForward(baseAngleDegrees)*SEGMENT_LENGTH;
 		if (std::abs(nextPos.x) > safeLimit || std::abs(nextPos.z) > safeLimit) {
 			std::cout<<"[OUT_OF_BOUNDS] NestPos exceeds safelimit: "<<nextPos.x<<", "<<nextPos.z<<std::endl;
@@ -509,9 +491,6 @@ void Corridor::worldSegments() {
 		CorridorSegment endSegment = segments[SEGMENT_COUNT-RECYCLE_SENSITIVTY];
 		glm::vec3 triggerStart = startSegment.position ;
 		glm::vec3 triggerEnd = endSegment.position ;
-/*		std::cout << "eye: " << eye_center.x << ", " << eye_center.z
-		  << " | penPos: " << startSegment.position.x << ", " << startSegment.position.z<< std::endl;
-		  */
 
 		if (isInside(segments[0].position) || isInside(triggerStart)){
 			res.triggeredPos = segments[RECYCLE_SENSITIVTY+1].position;
@@ -525,20 +504,14 @@ void Corridor::worldSegments() {
 			std::rotate(segments.begin(), segments.end()-RECYCLE_NB_SEGMENTS, segments.end());
 			std::rotate(vertex_buffer_data.begin()+ INIT_FLOATS,vertex_buffer_data.end() - RECYCLE_NB_SEGMENTS* FLOATS_PER_SEGMENT,vertex_buffer_data.end());
 			std::rotate(wallColliders.begin()+WORLD_WALL_COLLIDERS, wallColliders.end()-RECYCLE_NB_SEGMENTS*COLLIDERS_PER_SEGMENT, wallColliders.end());
-			std::cout << "[BACK RECYCLE] eye=(" << eye_center.x << "," << eye_center.z << ")"
-				<< " anchor(seg3)=(" << segments[RECYCLE_NB_SEGMENTS+1].position.x << "," << segments[3].position.z
-				<< ") ang=" << segments[RECYCLE_NB_SEGMENTS+1].angleDegrees
-				<< " cells=" << cells.size() << std::endl;
 			for (int idx = RECYCLE_NB_SEGMENTS-1; idx>=0; --idx) {
 				CorridorSegment& curr = segments[idx];
 				CorridorSegment& prev =  segments[idx+1];
 				glm::vec3 nextPos;
 
 				float incomingAngle = normaliseAngle(prev.angleDegrees - prev.angleChange);
-				float backwardHeading = prev.angleDegrees;
 				float angleChange = 0.0f;
 				bool chosen = chooseNextStep(prev.position, incomingAngle, -1.0f, nextPos, angleChange, cells);
-				float newAng = normaliseAngle(backwardHeading + angleChange+180.0f);
 				size_t oldIdx = static_cast<size_t>(RECYCLE_NB_SEGMENTS - 1 - idx);
 				if (!chosen) {
 					if (oldIdx < oldCells.size()) {
@@ -550,20 +523,8 @@ void Corridor::worldSegments() {
 				curr.angleDegrees =  incomingAngle;
 				curr.position = nextPos;
 				curr.angleChange= angleChange;
-				std::cout
-					<< "[BACK idx=" << idx << "]"
-					<< " oldCell=(" << oldCells[2-idx].x << "," << oldCells[2-idx].z << ")"
-					<< " prevPos=(" << prev.position.x << "," << prev.position.z
-					<< " prevAng=" << prev.angleDegrees
-					<< " prevAngleChange=" << prev.angleChange
-					<< " nextPos=(" << nextPos.x << "," << nextPos.z << ") nextCell=("<< worldToGrid(nextPos, SEGMENT_LENGTH).x << "," << worldToGrid(nextPos, SEGMENT_LENGTH).z << ")"
-					<< " backwardHeading=" << backwardHeading
-					<< " backwardTurn=" << angleChange
-					<< " newAng=" << newAng
-					<< " nextPos=(" << nextPos.x << "," << nextPos.z << ")"
-					<< std::endl;
 
-				// Overwrite only segment `idx`'s existing floats in place
+				// Overwrite only segment existing floats
 				size_t segIdx = static_cast<size_t>(idx);
 				writeSegmentVertices(curr, segIdx * FLOATS_PER_SEGMENT, true);
 				writeSegmentColliders(segIdx);
@@ -584,10 +545,6 @@ void Corridor::worldSegments() {
 				oldCells.push_back(oldCell);
 				cells.erase(oldCell);
 			}
-			std::cout << "[FWD RECYCLE] eye=(" << eye_center.x << "," << eye_center.z << ")"
-				<< " anchor(seg5)=(" << segments[SEGMENT_COUNT-(RECYCLE_NB_SEGMENTS+1)].position.x << "," << segments[SEGMENT_COUNT-(RECYCLE_NB_SEGMENTS+1)].position.z
-				<< ") ang=" << segments[SEGMENT_COUNT-(RECYCLE_NB_SEGMENTS+1)].angleDegrees
-				<< " cells=" << cells.size() << std::endl;
 			std::rotate(segments.begin(), segments.begin()+RECYCLE_NB_SEGMENTS, segments.end());
 			std::rotate(vertex_buffer_data.begin()+INIT_FLOATS,vertex_buffer_data.begin()+INIT_FLOATS + RECYCLE_NB_SEGMENTS * FLOATS_PER_SEGMENT,vertex_buffer_data.end());
 			std::rotate(wallColliders.begin()+WORLD_WALL_COLLIDERS, wallColliders.begin()+WORLD_WALL_COLLIDERS+RECYCLE_NB_SEGMENTS*COLLIDERS_PER_SEGMENT, wallColliders.end());
@@ -597,13 +554,6 @@ void Corridor::worldSegments() {
 				glm::vec3 nextPos ;
 				float angleChange =0.0f;
 				bool chosen = chooseNextStep(prev.position, prev.angleDegrees, 1.0f, nextPos,angleChange,cells);
-				std::cout << "  [FWD idx=" << idx << "] chosen=" << chosen
-									<< " oldCell=(" << oldCells[idx-(SEGMENT_COUNT-3)].x << "," << oldCells[idx-(SEGMENT_COUNT-3)].z << ")"
-									<< " prevPos=(" << prev.position.x << "," << prev.position.z << ") prevAng=" << prev.angleDegrees
-									<< " nextPos=(" << nextPos.x << "," << nextPos.z << ") nextCell=("
-									<< worldToGrid(nextPos, SEGMENT_LENGTH).x << "," << worldToGrid(nextPos, SEGMENT_LENGTH).z << ")"
-									<< " angleChange=" << angleChange
-									<< " newAng=" << normaliseAngle(prev.angleDegrees + angleChange) << std::endl;
 				size_t oldIdx = static_cast<size_t>(idx - (SEGMENT_COUNT - RECYCLE_NB_SEGMENTS));
 				if (!chosen) {
 					if (oldIdx < oldCells.size()) {
@@ -620,9 +570,9 @@ void Corridor::worldSegments() {
 				glm::vec3 localCeilBL; glm::vec3 localCeilBR; glm::vec3 localCeilTR; glm::vec3 localCeilTL;
 				computeSegmentVertices(curr,localFloorBL, localFloorBR,localFloorTR,localFloorTL,
 				localCeilBL, localCeilBR, localCeilTR, localCeilTL);
+
 				// Overwrite only segment existing floats
 				size_t segIdx = static_cast<size_t>(idx);
-
 				writeSegmentVertices(curr, segIdx * FLOATS_PER_SEGMENT);
 				writeSegmentColliders(segIdx);
 				res.alienPositions.push_back(curr.position);
@@ -635,11 +585,11 @@ void Corridor::worldSegments() {
 			res.changed=true;
 		}
 		if (res.changed) {
-			// Recalculate normals for the complete, rotated vertex array.
+			// Recalculate normals
 			normal_buffer_data.resize(vertex_buffer_data.size());
 			loadNormalBuffer(vertex_buffer_data, normal_buffer_data);
 
-			// Upload all vertex positions.
+			//Upload vertex positions
 			glBindBuffer(GL_ARRAY_BUFFER, vertexBufferID);
 			glBufferSubData(
 				GL_ARRAY_BUFFER,

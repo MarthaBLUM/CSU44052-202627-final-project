@@ -211,7 +211,6 @@ struct RayTracedMirror {
     	for (Mirror& m : mirrors)
 		 glDeleteTextures(1, &m.textureID);
     }
-	bool collidesAlongSegment(const glm::vec3& from, const glm::vec3& to, float radius=25.0f) const ;
 };
 void addMeshToRayTracer(
 	const std::vector<float>& positions,

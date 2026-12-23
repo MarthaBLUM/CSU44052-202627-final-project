@@ -84,7 +84,7 @@ struct Model {
 
     // initalising the model
     bool loadModel(tinygltf::Model &model, const char *filename);
-    void initialize(const std::string& modelName,RayTracedMirror& mirror);
+    void initialise(const std::string& modelName,RayTracedMirror& mirror);
     unsigned int getIndex(const tinygltf::Model& model, const tinygltf::Accessor& accessor, size_t index);
     void bindMesh(std::vector<PrimitiveObject> &primitiveObjects,
                 tinygltf::Model &model, tinygltf::Mesh &mesh,RayTracedMirror& mirror);

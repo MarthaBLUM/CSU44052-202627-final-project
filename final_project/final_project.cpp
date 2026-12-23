@@ -376,11 +376,11 @@ struct PostProcessBuffer {
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depthTexture, 0);
 
-		glGenRenderbuffers(1, &depthRbo);
+	/*	glGenRenderbuffers(1, &depthRbo);
 		glBindRenderbuffer(GL_RENDERBUFFER, depthRbo);
 		glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width, height);
 		glFramebufferRenderbuffer(GL_RENDERBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depthRbo);
-
+*/
 		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
 			std::cerr << "Post-process framebuffer incomplete" << std::endl;
 		}
@@ -416,9 +416,9 @@ struct PostProcessBuffer {
 	}
 
 	void beginScenePass() const {
+		glBindFramebuffer(GL_FRAMEBUFFER, fbo);
 		GLenum attachments[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
 		glDrawBuffers(2, attachments);
-		glBindFramebuffer(GL_FRAMEBUFFER, fbo);
 		glViewport(0, 0, width, height);
 		glEnable(GL_DEPTH_TEST);
 		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -439,7 +439,7 @@ struct PostProcessBuffer {
 		glBindTexture(GL_TEXTURE_2D, depthTexture);
 		glUniform1i(glGetUniformLocation(programID, "textureSampler"), 0);
 		glUniform1i(glGetUniformLocation(programID, "normalTexture"), 1);
-		glUniform1i(glGetUniformLocation(programID, "depthTexture"), 1);
+		glUniform1i(glGetUniformLocation(programID, "depthTexture"), 2);
 		glUniform1i(glGetUniformLocation(programID, "blurRadius"), blurRadius);
 		glUniform1f(glGetUniformLocation(programID, "threshold"), threshold);
 		glUniform1f(glGetUniformLocation(programID, "intensity"), intensity);
@@ -449,6 +449,8 @@ struct PostProcessBuffer {
 		glBindVertexArray(0);
 
 		glEnable(GL_DEPTH_TEST);
+		glDepthMask(GL_TRUE);
+		glDepthFunc(GL_LESS);
 	}
 
 	void cleanup() {
@@ -520,31 +522,28 @@ int main(void)
 
 	// GLTF Models
 	Model flashlight;
-	flashlight.initialize("flashlight",mirror);
+	flashlight.initialise("flashlight",mirror);
 	Model manpig;
-	manpig.initialize("manpig",mirror);
+	manpig.initialise("manpig",mirror);
 	float manpigScale = 150.0f;
 	glm::vec3 manpigPos = {0.0f,-manpig.getModelMinY()*manpigScale,0.0f};
 	std::vector<Model> rabbits(2);
-	for (Model& rabbit: rabbits) rabbit.initialize("rabbit",mirror);
+	for (Model& rabbit: rabbits) rabbit.initialise("rabbit",mirror);
 	float rabbitScale = 80.0f;
 	std::vector<glm::vec3>rabbitsPos = {
-		{50.0f,-rabbits[0].getModelMinY()*rabbitScale,-80.0f},
-		{-150.0f,-rabbits[1].getModelMinY()*rabbitScale,100.0f}
+		{150.0f,-rabbits[0].getModelMinY()*rabbitScale,-110.0f},
+		{-150.0f,-rabbits[1].getModelMinY()*rabbitScale,130.0f}
 	};
 
 	std::vector<Model> snakes(CorridorSpace::MAX_SNAKES);
 	for (int i=0; i<CorridorSpace::MAX_SNAKES; i++) {
-		snakes[i].initialize("snake", mirror);
+		snakes[i].initialise("snake", mirror);
 	}
 	float snakeScale = 100.0f;
 	float snakePosY = -snakes[0].getModelMinY()* snakeScale;
 
 	mirror.initialise();
 	mirror.buildBVH();
-	std::cout<<"After buildBVH, modelTriangles Size: "<<mirror.modelTriangles.size()<<std::endl
-		<<" textures Size: "<<mirror.textures.size()<<std::endl;
-
 
 	corridors.mirrors = mirror.mirrors;
 
@@ -590,12 +589,11 @@ int main(void)
 		flashLightModelMatrix = scale(flashLightModelMatrix, glm::vec3(4,4,4));
 
 		CorridorSpace::SegmentResult res = corridors.recycleSegments();
-		//if (false){
 		if (res.changed) {
 			// Update ray-tracing geometry to match the new positions
 			mirror.setMirrors(corridors.mirrors);
 			mirror.setTriangles(corridors.getRayTracePlanes());
-			manpigPos.x = res.triggeredPos.x - 100.0F*lightDir.x; manpigPos.z = res.triggeredPos.z - 100.0F*lightDir.z;
+			manpigPos.x = res.triggeredPos.x - 100.0f*lightDir.x; manpigPos.z = res.triggeredPos.z - 100.0f*lightDir.z;
 			glm::vec3 tmp = res.alienPositions[rand()% res.alienPositions.size()];
 			std::swap(rabbitsPos[0],rabbitsPos[1]);
 			if (res.frontRecycle) {
@@ -603,7 +601,6 @@ int main(void)
 			}else {
 				rabbitsPos[0].x= tmp.x; rabbitsPos[0].z=tmp.z;
 			}
-			//updateMirror = true;
 		}
 		glm::mat4 manpigModelMatrix = glm::translate(glm::mat4(1.0f), manpigPos);
 		manpigModelMatrix = scale(manpigModelMatrix, glm::vec3(manpigScale, manpigScale, manpigScale));
@@ -642,10 +639,6 @@ int main(void)
 			shadowMap.renderModelShadow(tmpModelMatrix , snakes[i], lightSpaceMatrix);
 			snakeModelMatrix.push_back(tmpModelMatrix);
 		}
-		// camera view
-		//glBindFramebuffer(GL_FRAMEBUFFER, 0);
-		//glViewport(0, 0, windowWidth, windowHeight);
-		//glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 		postProcess.beginScenePass();
 
 		// Rendering
@@ -666,25 +659,17 @@ int main(void)
 			snakes.at(i).update(time*playbackSpeed);
 			snakes.at(i).render(vp,snakeModelMatrix.at(i),lightSpaceMatrix, shadowMap.texture, time,lightPosition,lightIntensity,lightDir);
 		}
-		postProcess.renderPostPass(4, 0.31f,1.0f);
-
+		postProcess.renderPostPass(4, 0.7f,1.0f);
 
 		if ((frameCounter++ %3) ==0 && updateMirror) {
 			mirror.modelTriangles.clear();
-			std::cout<<"Mirror modelTriangles size before manpig: "<<mirror.modelTriangles.size()<<std::endl;
 			manpig.buildRayTracingGeometry(manpigModelMatrix,mirror.modelTriangles);
-			std::cout<<"Mirror modelTriangles size after manpig/before flashlight: "<<mirror.modelTriangles.size()<<std::endl;
 			flashlight.buildRayTracingGeometry(flashLightModelMatrix, mirror.modelTriangles);
-			std::cout<<"Mirror modelTriangles size after flashlight/ before snakes: "<<mirror.modelTriangles.size()<<std::endl;
 			for (int i=0; i<snakeModelMatrix.size(); i++)
 				snakes[i].buildRayTracingGeometry(snakeModelMatrix[i],mirror.modelTriangles);
 			for (int i=0;i<2; i++)
 				rabbits[i].buildRayTracingGeometry(rabbitModelMatrix[i], mirror.modelTriangles);
-			std::cout<<"Mirror modelTriangles size after snakes: "<<mirror.modelTriangles.size()<<std::endl;
 			mirror.buildBVH();
-
-			std::cout<<"After buildBVH, modelTriangles Size: "<<mirror.modelTriangles.size()<<std::endl
-				<<" textures Size: "<<mirror.textures.size()<<std::endl;
 			mirror.updateLight();
 			mirror.updateReflection(eye_center);
 		}

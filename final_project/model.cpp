@@ -76,10 +76,8 @@ static glm::mat4 getNodeTransform(const tinygltf::Node& node) {
 
 	std::vector<Model::SkinObject> Model::prepareSkinning(const tinygltf::Model &model) {
 		std::vector<SkinObject> skinObjects;
-
 		for (size_t i = 0; i < model.skins.size(); i++) {
 			SkinObject skinObject;
-
 			const tinygltf::Skin &skin = model.skins[i];
 
 			// Read inverseBindMatrices
@@ -124,8 +122,6 @@ static glm::mat4 getNodeTransform(const tinygltf::Node& node) {
 				int nodeIndex=skin.joints[j];
 				skinObject.jointMatrices[j] = globalTransforms[nodeIndex] * skinObject.inverseBindMatrices[j];
 			}
-
-			// ----------------------------------------------
 
 			skinObjects.push_back(skinObject);
 		}
@@ -278,17 +274,17 @@ static glm::mat4 getNodeTransform(const tinygltf::Node& node) {
 		for (size_t i=0; i<model.skins.size();i ++) {
 			const tinygltf::Skin &skin = model.skins[i];
 
-			int hipsJointIndex=-1; //roout index
+			int rootJointIndex=-1; //root index
 			for (int jointIndex: skin.joints) {
 				if (model.nodes[jointIndex].name=="root") {
-					hipsJointIndex=jointIndex;
+					rootJointIndex=jointIndex;
 					break;
 				}
 			}
-			if (hipsJointIndex==-1) hipsJointIndex=skin.joints[0];
+			if (rootJointIndex==-1) rootJointIndex=skin.joints[0];
 			const glm::mat4 parentTransform(1.0f);
 			std::vector<glm::mat4> globalTransforms(model.nodes.size(), glm::mat4(1.0f));
-			computeGlobalNodeTransform(model,nodeTransforms,hipsJointIndex,parentTransform,globalTransforms);
+			computeGlobalNodeTransform(model,nodeTransforms,rootJointIndex,parentTransform,globalTransforms);
 
 			for (size_t j=0; j<skin.joints.size() ; j++) {
 				int nodeIndex=skin.joints[j];
@@ -346,7 +342,7 @@ bool Model::loadModel(tinygltf::Model &model, const char *filename) {
 
     return res;
 }
-void Model::initialize(const std::string& modelName,RayTracedMirror& mirror) {
+void Model::initialise(const std::string& modelName,RayTracedMirror& mirror) {
     std::string path = "../final_project/model/" + modelName + "/"+modelName+".gltf";
     if (!loadModel(model, path.c_str())) { return; }
 
@@ -472,7 +468,7 @@ void Model::bindMesh(std::vector<PrimitiveObject> &primitiveObjects,
 		GLuint texid=0;
 		int primitiveRayTraceTexIndex = -1;
 		if (model.textures.size() > 0) {
-			// FIXME: Use material's baseColor
+			// Use material's baseColor
 			int baseColourIndex =0;
 			if ((model.materials.size() > 0 ) && primitive.material>=0) { //primitve.material can be -1
 				tinygltf::Material &material = model.materials[primitive.material];
@@ -543,10 +539,8 @@ void Model::bindMesh(std::vector<PrimitiveObject> &primitiveObjects,
 
 				// Mipmapping
 				//glGenerateMipmap(GL_TEXTURE_2D);
-
 			}
 		}
-
 
 		// Record VAO for later use
 		PrimitiveObject primitiveObject;
@@ -756,7 +750,6 @@ void Model::extractMeshFromTinyGLTF(const tinygltf::Model& gltfModel, const tiny
     std::vector<Triangle>& targetTriangles){
     for (size_t i=0; i< mesh.primitives.size(); i++) {
     	const auto& primitive = mesh.primitives[i];
-    //	size_t currentPrimObjIdx = primitiveCursor++;
         if (primitive.mode != TINYGLTF_MODE_TRIANGLES && primitive.mode != -1) continue;
         // vertex positions
         auto posIt = primitive.attributes.find("POSITION");
@@ -861,12 +854,8 @@ void Model::extractMeshFromTinyGLTF(const tinygltf::Model& gltfModel, const tiny
             }
         }
 
-        // Resolve material texture to the glTF IMAGE index
+        // Resolve material texture to glTF tmage index
         int textureIndex = defaultTextureIndex;
-    	/*if (currentPrimObjIdx < primitiveObjects.size() &&
-		   primitiveObjects[currentPrimObjIdx].rayTraceTextureIndex >= 0) {
-    		textureIndex = primitiveObjects[currentPrimObjIdx].rayTraceTextureIndex;
-		   }*/
         if (primitive.material >= 0 &&primitive.material < static_cast<int>(gltfModel.materials.size())) {
         	const auto& material = gltfModel.materials[primitive.material];
         	int gltfTextureIndex = material.pbrMetallicRoughness.baseColorTexture.index;
@@ -879,14 +868,12 @@ void Model::extractMeshFromTinyGLTF(const tinygltf::Model& gltfModel, const tiny
     }
 }
 void Model::buildRayTracingGeometry(const glm::mat4& modelMatrix, std::vector<Triangle>& targetTriangles){
-	//targetTriangles.clear();
 	if (model.scenes.empty()) return;
 	int sceneIndex = model.defaultScene;
 	if (sceneIndex < 0 ||sceneIndex >= static_cast<int>(model.scenes.size())) sceneIndex = 0;
 	const tinygltf::Scene& scene = model.scenes[sceneIndex];
 
-	// visit recursively nodes in the sczene
-	size_t primitiveCursor=0;
+	// visit recursively nodes in the scene
 	std::function<void(int, const glm::mat4&)> visitNode;
 	visitNode = [&](int nodeIndex, const glm::mat4& parentTransform) {
 		if (nodeIndex < 0 ||nodeIndex >= static_cast<int>(model.nodes.size())) return;

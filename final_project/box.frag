@@ -49,7 +49,7 @@ void main()
     float val = mix(1.0, fastFlicker, step(0.7, baseFlicker));
     float flickerMultiplier = max(val, 0.2);
 
-    //irradiance *= flickerMultiplier;
+    irradiance *= flickerMultiplier;
 
     //shadow
     vec3 projCoords = lightSpace.xyz / lightSpace.w;

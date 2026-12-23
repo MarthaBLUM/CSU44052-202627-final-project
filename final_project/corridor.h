@@ -37,6 +37,7 @@ namespace CorridorSpace {
     static constexpr float SEGMENT_LENGTH= 500.0f;
     static constexpr float WORLD_ORIGIN_LENGTH=10000.0f;
     static constexpr float FLOORCEIL_UV_SCALE= WORLD_ORIGIN_LENGTH*2/500.0f;
+	static constexpr size_t FLOATS_PER_MIRROR = 4 * 3; // 12 floats per mirror quad
 
 
     struct CorridorSegment {
