@@ -164,7 +164,7 @@ bool RayTracedMirror::intersect(const Ray& ray,double& t, int& id, int& type, do
     intersectBVH(ray,t,id,type,outU,outV);
 	return t < INF;
 }
-Vec RayTracedMirror::radiance(const Ray& r, int depth, unsigned short* Xi) {
+Vec RayTracedMirror::radiance(const Ray& r, int depth, unsigned short* Xi, const glm::vec3& spotlightDir) {
     double t;
     int id = 0;
     int type = 0;
@@ -218,6 +218,12 @@ Vec RayTracedMirror::radiance(const Ray& r, int depth, unsigned short* Xi) {
             double dist = sqrt(dist2);
             if (dist<=1e-6) continue;
             Vec wi = toLight * (1.0 / dist);
+            Vec negSpotDir = spotlightDir*-1.0f;
+            double cosAngle = wi.dot(negSpotDir);
+            double innerCutoff = std::cos(30.0 * M_PI / 180.0);
+            double outerCutoff = std::cos(45.0 * M_PI / 180.0);
+            double spotFactor = smoothstep(outerCutoff, innerCutoff, cosAngle);
+            if (spotFactor <= 0.0) continue;
             // check if surface faces the light
             double cosSurface = std::max(0.0, nl.dot(wi));
             if (cosSurface<=0.0) continue;
@@ -229,9 +235,10 @@ Vec RayTracedMirror::radiance(const Ray& r, int depth, unsigned short* Xi) {
             bool blocked = intersectBVH(shadowRay,hitT, hitId, hitType, hitU, hitV);
 
             // add contribution if not in shadow
-            if (!blocked) {
-                double attenuation = 1.0 / std::max(dist2, 1e-4);
-                direct = direct + light.e * (cosSurface * attenuation);
+            if (!blocked) { // Match fragment shader: irradiance = lightIntensity * exposure / (4 * PI * r^2)
+                // and Lambertian BRDF = baseColor / PI
+                double attenuation = 1.0 / (4.0 * M_PI * std::max(dist2, 1e-4));
+                direct = direct + light.e * ((cosSurface * attenuation * spotFactor) / M_PI);
             }
         }
         if (shadowSamples>0) direct = direct*(1.0/shadowSamples);
@@ -239,7 +246,7 @@ Vec RayTracedMirror::radiance(const Ray& r, int depth, unsigned short* Xi) {
     }
     if (refl == SPEC) { // Specular reflection
         Vec d = r.d - n * 2 * n.dot(r.d);
-        return e + f.mult(radiance(Ray(x+nl*0.01,d), depth, Xi));
+        return e + f.mult(radiance(Ray(x+nl*0.01,d), depth, Xi, spotlightDir));
     }
     // Refraction
     Ray reflRay(x, r.d - n * 2 * n.dot(r.d));
@@ -249,7 +256,7 @@ Vec RayTracedMirror::radiance(const Ray& r, int depth, unsigned short* Xi) {
     double nnt = into ? nc/nt : nt/nc;
     double ddn = r.d.dot(nl);
     double cos2t;
-    if ((cos2t = 1 - nnt*nnt*(1-ddn*ddn)) < 0) return e + f.mult(radiance(reflRay, depth, Xi));
+    if ((cos2t = 1 - nnt*nnt*(1-ddn*ddn)) < 0) return e + f.mult(radiance(reflRay, depth, Xi, spotlightDir));
 
     Vec tdir = (r.d*nnt -n*((into ? 1 : -1)*(ddn*nnt + sqrt(cos2t)))).norm();
 
@@ -265,18 +272,18 @@ Vec RayTracedMirror::radiance(const Ray& r, int depth, unsigned short* Xi) {
     double RP = Re/P;
     double TP = Tr/(1-P);
 
-    if (depth > 2) return e + f.mult(erand48(Xi) < P ? radiance(reflRay, depth, Xi)*RP : radiance(Ray(x,tdir), depth, Xi)*TP);
+    if (depth > 2) return e + f.mult(erand48(Xi) < P ? radiance(reflRay, depth, Xi,spotlightDir)*RP : radiance(Ray(x,tdir), depth, Xi, spotlightDir)*TP);
 
-    return e + f.mult(radiance(reflRay, depth, Xi)*Re + radiance(Ray(x,tdir), depth, Xi)*Tr);
+    return e + f.mult(radiance(reflRay, depth, Xi,spotlightDir)*Re + radiance(Ray(x,tdir), depth, Xi,spotlightDir)*Tr);
 }
 
 void RayTracedMirror::updateLight() {
     spheres[0].p = Vec(lightPosition.x,lightPosition.y,lightPosition.z);
-    double scale = 0.6;
-    spheres[0].e = Vec(lightIntensity.x * scale,lightIntensity.y * scale,lightIntensity.z * scale);
+    double exposure = 10.0;
+    spheres[0].e = Vec(lightIntensity.x * exposure,lightIntensity.y * exposure,lightIntensity.z * exposure);
 }
 
-void RayTracedMirror::updateMirrorReflection(Mirror& mirror, const glm::vec3& eye_center) {
+void RayTracedMirror::updateMirrorReflection(Mirror& mirror, const glm::vec3& spotlightDir) {
     Vec camOrigin(eye_center.x,eye_center.y,eye_center.z);
     const int samples=3;
     #pragma omp parallel for schedule(static)
@@ -301,16 +308,14 @@ void RayTracedMirror::updateMirrorReflection(Mirror& mirror, const glm::vec3& ey
                 Vec rayOrigin = pixelWorldPos +N * 0.01; // Move origin away from mirror surface to avoid hitting it again immediately
                 Ray reflectedRay(rayOrigin, reflectedDir);
 
-                accumColor = accumColor + radiance(reflectedRay, 0, Xi);
+                accumColor = accumColor + radiance(reflectedRay, 0, Xi,spotlightDir);
             }
 
             Vec avgColour = accumColor *(1.0/samples); // Average the colours of the samples
-            // Gamme correction
-            glm::vec3 finalColour = glm::vec3(pow(clamp(avgColour.x), 1.0/2.2), pow(clamp(avgColour.y), 1.0/2.2), pow(clamp(avgColour.z), 1.0/2.2));
-
-            mirror.pixelBuffer[idx]     = finalColour.r;
-            mirror.pixelBuffer[idx + 1] = finalColour.g;
-            mirror.pixelBuffer[idx + 2] = finalColour.b;
+           
+            mirror.pixelBuffer[idx]     = static_cast<float>(std::max(0.0, avgColour.x));
+            mirror.pixelBuffer[idx + 1] = static_cast<float>(std::max(0.0, avgColour.y));
+            mirror.pixelBuffer[idx + 2] = static_cast<float>(std::max(0.0, avgColour.z));
         }
     }
 

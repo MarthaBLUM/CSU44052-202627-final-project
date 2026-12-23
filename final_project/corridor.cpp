@@ -86,6 +86,11 @@ int countOpenNeighbors(const GridCell& cell, const std::set<GridCell>& occupied)
 	ceilTL = t(glm::vec3( -halfWidth, CEILING_Y,  halfWidth));
 }
 
+	glm::vec3 getForward(double angleDegrees) {
+		double rad = glm::radians(angleDegrees);
+		return {sin(rad), 0.0f, -cos(rad)};
+	}
+
 void Corridor::worldSegments() {
 		CorridorSegment tmp{};
 		glm::vec3 localFloorBL; glm::vec3 localFloorBR;glm::vec3 localFloorTR;glm::vec3 localFloorTL;
@@ -105,10 +110,7 @@ void Corridor::worldSegments() {
 		// Front wall
 		addSection(localFloorBR, localFloorBL, localCeilBR, localCeilBL, WALL);
 	}
-	glm::vec3 Corridor::getForward(double angleDegrees) {
-		double rad = glm::radians(angleDegrees);
-		return {sin(rad), 0.0f, -cos(rad)};
-	}
+
 	std::vector<glm::vec3> Corridor::createInitialSegments(RayTracedMirror& mirror){
 		segments.clear();
 		wallColliders.clear();
@@ -132,7 +134,7 @@ void Corridor::worldSegments() {
 					segment.angleDegrees=normaliseAngle(prev.angleDegrees+angleChange);
 				}
 			}
-			addCorridorSegment(segment,i);
+			addCorridorSegment(segment);
 			segments.push_back(segment);
 			segment.snakePos.y= NO_SNAKEY;
 			if (rand()%4 == 0) {
@@ -341,7 +343,7 @@ void Corridor::worldSegments() {
 		};
 		addMirror(mirrorVertices);
 	}
-	void Corridor::addCorridorSegment(CorridorSegment& segment, int ct) {
+	void Corridor::addCorridorSegment(CorridorSegment& segment) {
 		bool addRightWall = segment.angleChange <= 0.0f;
 		glm::vec3 localFloorBL; glm::vec3 localFloorBR;glm::vec3 localFloorTR;glm::vec3 localFloorTL;
 		glm::vec3 localCeilBL; glm::vec3 localCeilBR; glm::vec3 localCeilTR; glm::vec3 localCeilTL;
@@ -370,7 +372,7 @@ void Corridor::worldSegments() {
 			addSection(localFloorTL, localFloorTR, localCeilTL, localCeilTR, WALL);
 
 		}
-		segment.mirrorIdx = (ct==0 || rand() % 10 < 3) ?  static_cast<int>(mirrors.size()): -1;
+		segment.mirrorIdx = (rand() % 10 < 3) ?  static_cast<int>(mirrors.size()): -1;
 		if (segment.mirrorIdx>=0) {
 			if (segment.angleChange==0.0f){
 				addRightWall = rand()%2 == 0;

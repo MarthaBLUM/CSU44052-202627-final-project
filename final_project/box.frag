@@ -75,7 +75,7 @@ void main()
     vec3 v = brdf * theta * irradiance * shadow * spotlightFactor;
     if(isMirror == 1) {
         vec3 mirrorTex = texture(textureSampler, uv).rgb;
-        v = mirrorTex * irradiance * shadow * spotlightFactor;
+        v = mirrorTex * spotlightFactor;
     }
 
     vec3 c = v / (vec3(1.0) + v);

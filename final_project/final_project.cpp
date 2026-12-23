@@ -671,7 +671,7 @@ int main(void)
 				rabbits[i].buildRayTracingGeometry(rabbitModelMatrix[i], mirror.modelTriangles);
 			mirror.buildBVH();
 			mirror.updateLight();
-			mirror.updateReflection(eye_center);
+			mirror.updateReflection(lightDir);
 		}
 		if (saveDepth) {
 			std::string filename = "depth_camera.png";

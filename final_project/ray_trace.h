@@ -11,11 +11,13 @@
 
 extern glm::vec3 lightIntensity;
 extern glm::vec3 lightPosition;
+extern glm::vec3 eye_center;
 
 
 struct Vec {        // Usage: time ./smallpt 5000 && xv image.ppm
 	double x, y, z;                  // position, also color (r,g,b)
-	Vec(double x_=0, double y_=0, double z_=0){ x=x_; y=y_; z=z_; }
+	Vec(double x_=0, double y_=0, double z_=0): x(x_),y(y_),z(z_) {}
+	Vec(const glm::vec3& v): x(v.x), y(v.y), z(v.z) {}
 	Vec operator+(const Vec &b) const { return Vec(x+b.x,y+b.y,z+b.z); }
 	Vec operator-(const Vec &b) const { return Vec(x-b.x,y-b.y,z-b.z); }
 	Vec operator*(double b) const { return Vec(x*b,y*b,z*b); }
@@ -113,8 +115,12 @@ struct BVHNode {
 bool intersect(const Ray& ray,double& t, int& id, int& type);
 inline double clamp(double x) {return x < 0 ? 0 : x > 1 ? 1 : x;}
 inline int toInt(double x) {return int(pow(clamp(x), 1.0 / 2.2) * 255 + 0.5);}
+inline double smoothstep(double edge0, double edge1, double x) {
+	double t = clamp((x - edge0) / (edge1 - edge0));
+	return t * t * (3.0 - 2.0 * t);
+}
 
- struct Mirror {
+struct Mirror {
         Vec p0, p1, p2, p3;
         Vec center;
         Vec normal;
@@ -122,8 +128,8 @@ inline int toInt(double x) {return int(pow(clamp(x), 1.0 / 2.2) * 255 + 0.5);}
 
         double width;
         double height;
-    	int textureWidth = 64;
-    	int textureHeight = 64;
+    	int textureWidth = 80;
+    	int textureHeight = 80;
     	GLuint textureID;
     	std::vector<float> pixelBuffer;
 
@@ -191,7 +197,7 @@ struct RayTracedMirror {
 	void addSphere(const Sphere& sphere){spheres.push_back(sphere);}
 
     bool intersect(const Ray& ray,double& t, int& id, int& type, double& outU, double& outV) ;
-    Vec radiance(const Ray& r, int depth, unsigned short* Xi) ;
+    Vec radiance(const Ray& r, int depth, unsigned short* Xi, const glm::vec3& spotlightDir) ;
 
     void initialise() {
     	buildBVH();
@@ -201,10 +207,10 @@ struct RayTracedMirror {
 	Vec sampleTexture(int textureIndex, const Vec& uv) const;
     void updateLight() ;
 
-    void updateMirrorReflection(Mirror& mirror, const glm::vec3& eye_center) ;
+    void updateMirrorReflection(Mirror& mirror, const glm::vec3& spotlightDir) ;
 
-	void updateReflection(const glm::vec3& eye_center) {
-	    for (Mirror &m: mirrors) updateMirrorReflection(m, eye_center);
+	void updateReflection(const glm::vec3& spotlightDir) {
+	    for (Mirror &m: mirrors) updateMirrorReflection(m,spotlightDir);
     }
 
     void cleanup() {

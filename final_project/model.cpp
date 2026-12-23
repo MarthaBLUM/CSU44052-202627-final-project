@@ -392,9 +392,6 @@ unsigned int Model::getIndex(const tinygltf::Model& model,const tinygltf::Access
 	}
 }
 
-
-Vec extractVec(glm::vec3 v){ return Vec(v.x, v.y, v.z);}
-
 void Model::bindMesh(std::vector<PrimitiveObject> &primitiveObjects,
 				tinygltf::Model &model, tinygltf::Mesh &mesh, RayTracedMirror& mirror) {
 
@@ -854,15 +851,24 @@ void Model::extractMeshFromTinyGLTF(const tinygltf::Model& gltfModel, const tiny
             }
         }
 
-        // Resolve material texture to glTF tmage index
+        // Resolve material texture to glTF image index
         int textureIndex = defaultTextureIndex;
-        if (primitive.material >= 0 &&primitive.material < static_cast<int>(gltfModel.materials.size())) {
+    	if (i < primitiveObjects.size() && primitiveObjects[i].rayTraceTextureIndex >= 0) {
+    		textureIndex = primitiveObjects[i].rayTraceTextureIndex;
+    	} else if (primitive.material >= 0 && primitive.material < static_cast<int>(gltfModel.materials.size())) {
+    		const auto& material = gltfModel.materials[primitive.material];
+    		int gltfTextureIndex = material.pbrMetallicRoughness.baseColorTexture.index;
+    		if (gltfTextureIndex >= 0 && gltfTextureIndex < static_cast<int>(gltfModel.textures.size())) {
+    			textureIndex = gltfTextureIndex;
+    		}
+    	}
+ /*       if (primitive.material >= 0 &&primitive.material < static_cast<int>(gltfModel.materials.size())) {
         	const auto& material = gltfModel.materials[primitive.material];
         	int gltfTextureIndex = material.pbrMetallicRoughness.baseColorTexture.index;
             if (gltfTextureIndex >= 0 && gltfTextureIndex < static_cast<int>(gltfModel.textures.size())) {
                 textureIndex = defaultTextureIndex;
             }
-        }
+        }*/
         // add to ray-tracing triangles
         addMeshToRayTracer(positions,uvs,indices,textureIndex,DIFF,targetTriangles);
     }

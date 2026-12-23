@@ -131,8 +131,7 @@ namespace CorridorSpace {
 
         void writeSegmentVertices( CorridorSegment segment, size_t offset, bool backward=false,float angleChange=0.0f);
 	    void addSection(const glm::vec3& p0, const glm::vec3& p1, const glm::vec3& p2, const glm::vec3& p3, SectionType type);
-        void addCorridorSegment(CorridorSegment& segment, int ct=-1);
-        glm::vec3 getForward(double angleDegrees);
+        void addCorridorSegment(CorridorSegment& segment);
         void worldSegments();
         std::vector<glm::vec3> createInitialSegments(RayTracedMirror& mirror);
         bool chooseNextStep(const glm::vec3& basePos, float baseAngleDegrees, float stepSign,
