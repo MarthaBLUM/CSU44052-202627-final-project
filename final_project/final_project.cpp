@@ -4,13 +4,8 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
-// #define TINYGLTF_NOEXCEPTION // optional. disable exception handling."
-#include "stb_image.h"
-#include "stb_image_write.h"
-
 #include <render/shader.h>
 
-#include <optional>
 #include <vector>
 #include <set>
 #include <iostream>
@@ -20,9 +15,21 @@
 #include <random>
 #include <sstream>
 
+#include "tiny_gltf.h"
 #include "model.h"
 #include "corridor.h"
 #include "ray_trace.h"
+
+#ifndef TINYGLTF_IMPLEMENTATION
+#define TINYGLTF_IMPLEMENTATION
+#endif
+#ifndef STB_IMAGE_IMPLEMENTATION
+#define STB_IMAGE_IMPLEMENTATION
+#endif
+#ifndef STB_IMAGE_WRITE_IMPLEMENTATION
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#endif
+#include "tiny_gltf.h"
 
 static GLFWwindow *window;
 static int windowWidth = 1024;
@@ -730,13 +737,6 @@ void moveCamera(glm::vec3 movement) {
 static void key_callback(GLFWwindow *window, int key, int scancode, int action, int mode)
 {
 	const float lightSpeed = 20.0f;
-
-	if (key == GLFW_KEY_R && action == GLFW_PRESS)
-	{
-		eye_center = glm::vec3(0.0f, 200.0f, 550.0f);
-		lightPosition = glm::vec3(0.0f, 298.0f, 0.0f);
-
-	}
 
 	if (key == GLFW_KEY_UP &&
 	(action == GLFW_REPEAT || action == GLFW_PRESS))
